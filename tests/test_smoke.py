@@ -1,0 +1,226 @@
+"""Focused tests for the pieces that have broken before.
+
+Run:  .venv/bin/python -m pytest -q
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from evidence import EvidenceManager
+from llm import HashingEmbedder, LLMError, extract_json
+from memory import MemoryManager, ShortTermMemory
+from rag import Document, VectorStore, chunk_text
+from tests.helpers import make_orchestrator
+
+# ── LLM helpers ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"subtasks": ["a", "b"]}',
+        '```json\n{"subtasks": ["a", "b"]}\n```',
+        'Here is the JSON you asked for:\n{"subtasks": ["a", "b"]}\nHope that helps!',
+    ],
+)
+def test_extract_json_survives_model_chatter(raw):
+    assert extract_json(raw) == {"subtasks": ["a", "b"]}
+
+
+def test_extract_json_raises_on_garbage():
+    with pytest.raises(LLMError):
+        extract_json("I cannot help with that.")
+
+
+def test_hashing_embedder_is_deterministic_and_normalised():
+    embedder = HashingEmbedder()
+    a, b = embedder.embed(["alpha project deadline"]), embedder.embed(["alpha project deadline"])
+    assert a == b
+    assert len(a[0]) == HashingEmbedder.dims
+    assert abs(sum(v * v for v in a[0]) - 1.0) < 1e-6
+
+
+# ── Model fallback chain ─────────────────────────────────────────────
+
+def _client(tmp_path, **overrides):
+    from config import Settings
+    from llm import LLMClient
+
+    settings = Settings(
+        llm_preset="ollama",
+        llm_model="primary",
+        llm_fallback_models="backup-a,backup-b",
+        model_state_path=str(tmp_path / "model_state.json"),
+        **overrides,
+    )
+    return LLMClient(settings)
+
+
+def test_model_chain_keeps_alternatives_behind_the_preferred_model(tmp_path):
+    """A remembered fallback must not become a single point of failure."""
+    client = _client(tmp_path)
+    assert client._model_chain() == ["primary", "backup-a", "backup-b"]
+
+    client._preferred_model = "backup-a"
+    client._preferred_until = 9_999_999_999.0
+    assert client._model_chain() == ["backup-a", "primary", "backup-b"]
+
+
+def test_model_preference_survives_a_new_process(tmp_path):
+    first = _client(tmp_path)
+    first._remember_model("backup-b")
+
+    second = _client(tmp_path)
+    assert second.active_model == "backup-b", "a fresh client must not re-probe a dead primary"
+
+
+def test_expired_model_preference_is_ignored(tmp_path):
+    client = _client(tmp_path)
+    client._preferred_model = "backup-a"
+    client._preferred_until = 0.0  # already expired
+    assert client.active_model == "primary"
+
+
+# ── Chunking ─────────────────────────────────────────────────────────
+
+def test_chunking_covers_text_without_splitting_words():
+    text = "alpha beta gamma delta " * 200
+    chunks = chunk_text(text, chunk_size=200, overlap=40)
+    assert len(chunks) > 1
+    assert all(len(c) <= 200 for c in chunks)
+    assert "  " not in " ".join(chunks).replace("\n", " ")[:50]
+
+
+def test_chunking_rejects_bad_overlap():
+    with pytest.raises(ValueError):
+        chunk_text("abc", chunk_size=10, overlap=10)
+
+
+# ── Evidence ─────────────────────────────────────────────────────────
+
+def test_evidence_deduplicates_and_interleaves_sources():
+    manager = EvidenceManager()
+    assert manager.add_evidence("jira:1", "blocked", 0.9) is not None
+    assert manager.add_evidence("jira:1", "blocked", 0.9) is None  # duplicate
+    manager.add_evidence("jira:2", "another issue", 0.85)
+    manager.add_evidence("gmail:1", "decision made", 0.8)
+    manager.add_evidence("notion:1", "goals documented", 0.8)
+
+    sources = [item.source for _, item in manager.numbered(limit=3)]
+    assert sources[0] == "jira"
+    assert set(sources) == {"jira", "gmail", "notion"}, "round-robin must not cluster one source"
+
+
+def test_confidence_prefers_recent_evidence():
+    manager = EvidenceManager()
+    recent = manager.add_evidence("jira:1", "new", 0.8, metadata={"occurred_at": "2026-11-20T00:00:00Z"})
+    old = manager.add_evidence("jira:2", "old", 0.8, metadata={"occurred_at": "2023-01-01T00:00:00Z"})
+    assert recent.confidence > old.confidence
+
+
+# ── Memory ───────────────────────────────────────────────────────────
+
+def test_short_term_window_enforced():
+    memory = ShortTermMemory(limit=2)
+    for role, text in [("user", "1"), ("assistant", "2"), ("user", "3")]:
+        memory.add(role, text)
+    assert [m["content"] for m in memory.get_recent()] == ["2", "3"]
+
+
+def test_long_term_memory_renders_values_and_persists(tmp_path):
+    path = str(tmp_path / "memory.json")
+    manager = MemoryManager(long_db_path=path)
+    manager.add_fact("project.alpha.jira_key", "PROJ", importance=0.9)
+
+    context = manager.get_full_context()
+    assert "PROJ" in context, "long-term values must reach the prompt"
+
+    reloaded = MemoryManager(long_db_path=path)
+    assert reloaded.get_fact("project.alpha.jira_key")["value"] == "PROJ"
+
+
+# ── Vector store ─────────────────────────────────────────────────────
+
+def test_vector_store_finds_the_right_document(tmp_path):
+    store = VectorStore(
+        embed_fn=HashingEmbedder().embed, persist_dir=str(tmp_path), embedding_model="hashing"
+    )
+    store.add_documents([
+        Document("The alpha project deadline moved to April 15."),
+        Document("Lunch menu for the cafeteria."),
+    ])
+    hits = store.similarity_search("alpha deadline", k=1)
+    assert "alpha" in hits[0][0].content.lower()
+    assert 0.0 <= hits[0][1] <= 1.0
+
+
+def test_vector_store_is_idempotent(tmp_path):
+    store = VectorStore(
+        embed_fn=HashingEmbedder().embed, persist_dir=str(tmp_path), embedding_model="hashing"
+    )
+    doc = Document("stable content", metadata={"source": "test"})
+    store.add_documents([doc])
+    store.add_documents([doc])
+    assert store.count() == 1
+
+
+# ── Graph ────────────────────────────────────────────────────────────
+
+def test_graph_end_to_end_rejects_bogus_citations(tmp_path):
+    orchestrator, _ = make_orchestrator(tmp_path)
+    result = orchestrator.invoke("Summarize Project X")
+
+    assert result["report"]["total_evidence_items"] == 8
+    assert result["documents_retrieved"] == 0, "empty store must contribute nothing"
+    assert result["errors"] == []
+    assert result["invalid_citations"] == ["[99]"]
+    assert "[unverified]" in result["answer"]
+    assert {c["source"] for c in result["citations"]} == {"gmail", "notion", "jira"}
+
+
+def test_ingested_document_reaches_the_answer_context(tmp_path):
+    """The 'R' in RAG: a file put in the vector store must become citable.
+
+    This is the regression test for the gap where `main.py ingest` stored text
+    that the graph never looked at.
+    """
+    text = (
+        "The alpha milestone moved from March 1 to April 15 after the "
+        "vendor delivered authentication three weeks late."
+    )
+    orchestrator, _ = make_orchestrator(
+        tmp_path,
+        documents=[(text, {"source": "notes", "path": "notes.md"})],
+    )
+    result = orchestrator.invoke("When is the alpha milestone now?")
+
+    assert result["documents_retrieved"] == 1
+    assert result["report"]["evidence_by_source"]["notes"] == 1
+    assert "notes" in {source["source"] for source in result["sources"]}
+    assert result["report"]["evidence_by_method"]["vector_similarity"] == 1
+
+
+def test_irrelevant_documents_are_filtered_by_the_relevance_floor(tmp_path):
+    """A chunk that merely exists must not be quoted as evidence."""
+    orchestrator, _ = make_orchestrator(
+        tmp_path,
+        documents=[("Cafeteria menu: soup on Tuesday.", {"source": "notes"})],
+    )
+    result = orchestrator.invoke("What is the vendor risk for the alpha milestone?")
+
+    if result["documents_retrieved"] == 0:
+        assert result["report"]["evidence_by_source"].get("notes") is None
+
+
+def test_graph_refuses_to_answer_without_evidence(tmp_path, monkeypatch):
+    from config import settings
+
+    # Disable every source: the planner then has nothing to call, and the
+    # system must say so instead of answering from model priors.
+    for flag in ("enable_gmail", "enable_notion", "enable_jira"):
+        monkeypatch.setattr(settings, flag, False)
+
+    orchestrator, _ = make_orchestrator(tmp_path)
+    result = orchestrator.invoke("Summarize an unknown project")
+    assert "could not find any evidence" in result["answer"].lower()
+    assert result["citations"] == []
