@@ -181,6 +181,7 @@ Every endpoint requires `Authorization: Bearer <supabase access token>` except
 | `GET`/`POST` | `/api/memory` | Long-term facts |
 | `DELETE` | `/api/memory/{key}` | Forget a fact |
 | `GET`/`POST` | `/api/documents` | List / ingest text (private to the user) |
+| `POST` | `/api/documents/pdf` | Upload a PDF; text is extracted server-side |
 | `DELETE` | `/api/documents/{doc_id}` | Remove one upload and all its chunks |
 
 `POST /api/ask` event sequence:

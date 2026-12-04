@@ -30,11 +30,13 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const isForm = init.body instanceof FormData;
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: {
       ...(await authHeaders()),
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      // FormData must set its own multipart boundary.
+      ...(init.body && !isForm ? { "Content-Type": "application/json" } : {}),
       ...init.headers,
     },
   });
@@ -102,6 +104,17 @@ export const addDocument = (title: string, content: string) =>
       body: JSON.stringify({ title, content, source: "upload" }),
     },
   );
+
+export const addPdfDocument = (file: File, title: string) => {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("title", title);
+  form.append("source", "upload");
+  return request<{ doc_id: string; title: string; chunks: number; total_chunks: number }>(
+    "/api/documents/pdf",
+    { method: "POST", body: form },
+  );
+};
 
 export const deleteDocument = (id: string) =>
   request<void>(`/api/documents/${encodeURIComponent(id)}`, { method: "DELETE" });

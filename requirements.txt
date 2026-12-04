@@ -11,6 +11,7 @@ pydantic-settings==2.16.3   # typed config + .env loading
 # ── Web API ──────────────────────────────────────────────────────────
 fastapi==0.165.1
 uvicorn[standard]==0.54.0
+python-multipart==0.0.34    # multipart/form-data parsing for PDF uploads
 pyjwt[crypto]==2.15.1       # verifies Supabase access tokens (JWKS)
 httpx==0.28.1               # outbound HTTP + API tests
 
@@ -19,6 +20,9 @@ sqlalchemy==2.1.9
 psycopg[binary]==3.3.9      # SQLAlchemy driver for Postgres 17
 pgvector==0.5.1             # `vector` column type + cosine distance
 alembic==1.20.1             # migrations (schema is captured once it settles)
+
+# ── Documents ────────────────────────────────────────────────────────
+pypdf==7.2.0                # PDF text extraction (pure Python, no OS binary)
 
 # ── Local vector store (offline fallback, no database needed) ────────
 chromadb==1.5.9

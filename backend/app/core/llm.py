@@ -483,14 +483,27 @@ class LLMClient:
 
         if self.embedding_model and not self._embedding_degraded:
             try:
-                request: dict[str, Any] = {"model": self.embedding_model, "input": batch}
-                # Truncating the embedding (Matryoshka) keeps the vector narrow
-                # enough for pgvector to index. Not every provider accepts the
-                # parameter, so it is only sent to the model that documents it.
-                if self.settings.embedding_dimensions and "gemini" in self.embedding_model.lower():
-                    request["dimensions"] = self.settings.embedding_dimensions
-                response = self._client.embeddings.create(**request)
-                return [item.embedding for item in response.data]
+                vectors: list[list[float]] = []
+                # Providers cap the number of inputs per request (Gemini's
+                # batch endpoint is 100). A long PDF is hundreds of chunks, so
+                # send bounded batches instead of one oversized request.
+                for start in range(0, len(batch), 64):
+                    request: dict[str, Any] = {
+                        "model": self.embedding_model,
+                        "input": batch[start : start + 64],
+                    }
+                    # Truncating the embedding (Matryoshka) keeps the vector narrow
+                    # enough for pgvector to index. Not every provider accepts the
+                    # parameter, so it is only sent to the model that documents it.
+                    if self.settings.embedding_dimensions and "gemini" in self.embedding_model.lower():
+                        request["dimensions"] = self.settings.embedding_dimensions
+                    response = self._client.embeddings.create(**request)
+                    vectors.extend(item.embedding for item in response.data)
+                if len(vectors) != len(batch):
+                    raise RuntimeError(
+                        f"Embedding count mismatch: {len(vectors)} vectors for {len(batch)} texts"
+                    )
+                return vectors
             except Exception as exc:  # noqa: BLE001 - any failure means "fall back"
                 log.warning(
                     "Embedding API failed (model=%s): %s. Falling back.",

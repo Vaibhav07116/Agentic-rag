@@ -48,6 +48,12 @@ document → listed with its chunk count → ask about it → the answer cites
 `UPLOAD / Zebra release plan` → delete removes it (second delete returns 404).
 API-level test also confirmed 13 demo documents stay shared and non-deletable.
 
+PDF uploads are parsed server-side with pypdf (no `pdftotext` binary needed in
+the image). Verified in headless Chrome: pick a PDF → title auto-fills → text is
+extracted and chunked → ask about it → answer cites `UPLOAD / lecture11`. Also
+verified: a scanned PDF returns a clear 422, and a 410k-character extraction is
+rejected before any embedding call.
+
 End-to-end, with real auth and the real model:
 
 ```
@@ -218,3 +224,9 @@ Schema changes are now migration-first (`backend/migrations/`).
   `DELETE /api/documents/{doc_id}` removes one upload. Demo documents are
   listed as shared and cannot be deleted. Verified end to end in headless
   Chrome (upload → cited answer → delete, zero runtime errors).
+- **2026-12-04** — PDF uploads. The browser now sends the file as multipart and
+  the server extracts its text with pypdf (pure Python, no OS package), so PDF
+  bytes are never decoded as UTF-8 mojibake. Limits: 20 MB, 300 pages, 400k
+  extracted characters; scanned PDFs return 422 instead of indexing nothing.
+  Embeddings now batch 64 inputs per request for long documents. Verified in
+  headless Chrome and against the API (happy path, scan, over-limit).
