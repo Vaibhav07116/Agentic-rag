@@ -1,0 +1,75 @@
+export type Role = "user" | "assistant";
+
+export interface Citation {
+  marker: number;
+  source: string;
+  source_id: string;
+  uri: string;
+  title: string;
+}
+
+export interface Source {
+  marker: number;
+  evidence_id: string;
+  source: string;
+  source_id: string;
+  title: string;
+  uri: string;
+  occurred_at: string | null;
+  confidence: number;
+}
+
+export interface Message {
+  id?: string;
+  role: Role;
+  content: string;
+  citations: Citation[];
+  confidence?: number | null;
+  created_at?: string;
+}
+
+export interface Thread {
+  id: string;
+  title: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface Fact {
+  key: string;
+  value: string;
+  source: string;
+  importance: number;
+  updated_at: string | null;
+}
+
+export interface AskResult {
+  answer: string;
+  citations: Citation[];
+  confidence: number;
+  sources: Source[];
+  invalid_citations: string[];
+  documents_retrieved: number;
+}
+
+export type StreamEvent =
+  | { type: "thread"; thread_id: string; title: string }
+  | {
+      type: "sources";
+      sources: Source[];
+      subtasks: string[];
+      selected_tools: string[];
+      documents_retrieved: number;
+    }
+  | { type: "token"; text: string }
+  | { type: "done"; result: AskResult }
+  | { type: "error"; message: string };
+
+export interface Health {
+  ok: boolean;
+  version: string;
+  environment: string;
+  database: { ok: boolean; chunks?: number; demo_chunks?: number; postgres?: string };
+  llm: { provider: string; configured_model: string; embedding_model: string };
+  quota: { daily_per_user: number; daily_per_ip: number };
+}

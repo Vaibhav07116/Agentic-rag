@@ -1,0 +1,23 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.py[cod]
+*.egg-info
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Local state, never baked into an image
+data
+.env
+.env.*
+!.env.example
+.backup-*
+
+# Not needed to run the API
+frontend
+node_modules
+docs
+backend/tests
+backend/scripts

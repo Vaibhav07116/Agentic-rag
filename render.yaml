@@ -1,0 +1,35 @@
+# Render Blueprint — deploy with "New +" -> "Blueprint" and point it at this repo.
+#
+# Secrets are marked `sync: false`: Render prompts for them in the dashboard
+# and never stores them in git. The database region is Singapore because the
+# Supabase project resolves to AWS Tokyo; Singapore is the closest Render
+# region, which keeps the per-query round trip small.
+
+services:
+  - type: web
+    name: agentic-rag-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: prod
+      - key: LLM_PRESET
+        value: gemini
+      - key: LLM_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: API_CORS_ORIGINS
+        sync: false
+      - key: DAILY_QUERY_LIMIT
+        value: "50"
+      - key: DEMO_IP_DAILY_LIMIT
+        value: "60"

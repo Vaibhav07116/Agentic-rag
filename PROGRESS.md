@@ -28,12 +28,26 @@ workspace and gets a cited answer — no setup, no OAuth, no key of their own.**
 ## ✅ Verified working (2026-12-04)
 
 ```
-pytest -q (from backend/)      → 20 passed
-ruff check .                   → All checks passed
-python -m app.cli health       → ok: true, gemini, embeddings 1536-dim
-python backend/scripts/init_db.py → 6 tables, pgvector 0.8.2
-python backend/scripts/verify_db.py → PGVECTOR STORE OK
+pytest -q (from backend/)          → 30 passed, 9 skipped
+RUN_DB_TESTS=1 pytest -q           → 39 passed (real Supabase)
+ruff check .                       → All checks passed
+npm run build (from frontend/)      → tsc clean, vite build ok
+docker build + docker run          → /health ok:true, DB 17.12, /api/ask 401 without token
+python -m app.cli health            → ok: true, gemini, embeddings 1536-dim
 ```
+
+End-to-end, with real auth and the real model:
+
+```
+created Supabase user → signed in → real access token
+POST /api/ask   first token 14.3s (cold), citations verified (gmail/notes/notion)
+GET  /api/threads, /api/threads/{id}   → user + assistant turn persisted
+no token → 401, bad token → 401
+```
+
+The UI was driven in headless Chrome with a real session: workspace rendered,
+example question answered with inline citation chips, zero runtime errors.
+Screenshots: `docs/ui-empty.png`, `docs/ui-answer.png`.
 
 `verify_db.py` against real Supabase:
 
@@ -55,14 +69,27 @@ re-ingest did not duplicate rows; cleanup removed exactly 3.
 backend/
   app/
     core/        config, llm, rag, evidence, memory, orchestrator, utils, devtools
-    db/          base, session, models, vector_store (pgvector)
-    api/         (empty — FastAPI routers land next)
+    db/          base, session, models, vector_store, repository, memory_store
+    api/         auth, schemas, quota, routes_{ask,health,threads,memory,documents}
     connectors/  SourceItem contract + typed stubs
+    services.py  shared dependencies (llm, store, session)
     cli.py       python -m app.cli
-  tests/         20 tests, fake LLM, no network
-  scripts/       init_db.py, verify_db.py
+    main.py      FastAPI app + lifespan (model warm-up)
+  tests/         offline suite + real-DB integration suite
+  scripts/       init_db.py, verify_db.py, seed_demo.py
   pyproject.toml package metadata + ruff/pytest config
-docs/PROJECT_REPORT.md
+frontend/
+  src/
+    App.tsx           session gate + workspace layout + ask() stream handling
+    components/       AuthGate, Sidebar, Chat, CitationText, SourcesPanel,
+                      MemoryPanel, Composer
+    lib/              api.ts (SSE over fetch), supabase.ts, types.ts
+  vite.config.ts, tsconfig.json, package.json
+docs/            PROJECT_REPORT.md + ui-empty.png, ui-answer.png
+Dockerfile       production image (python:3.12-slim, non-root)
+render.yaml      Render blueprint (Singapore, /health check)
+.github/workflows/keepalive.yml
+README.md        setup, API, tests, deployment, limitations
 requirements.txt  single pinned dependency list (includes -e ./backend)
 ```
 
@@ -85,6 +112,9 @@ Run tests: `cd backend && ../.venv/bin/python -m pytest`
 | Orchestration | LangGraph `StateGraph` | Explicit flow, parallel fan-out |
 | Grounding | No evidence → no answer | Never answer from model priors |
 | Demo mode | Seeded workspace, **no OAuth required** | A recruiter must not need to connect anything |
+| Auth | Supabase JWT (ES256/JWKS), guests are real users | One auth path; guest → email keeps history |
+| Streaming | SSE over `fetch`, not EventSource | EventSource cannot POST or send a bearer token |
+| DB host | Supavisor pooler, **IPv4** | Direct host is IPv6-only; Render/Docker have no route |
 
 ### Environment gotcha (already fixed)
 
@@ -112,18 +142,22 @@ filtered inside `PgVectorStore._scope`, the single isolation boundary.
 
 ## Next steps
 
-1. **FastAPI app** (`app/main.py` + `app/api/`):
-   - `GET /health` (db + llm + vector counts)
-   - `POST /api/ask` — SSE streaming of the graph's answer
-   - `GET/POST /api/threads`, `GET /api/threads/{id}/messages`
-   - `GET/POST/DELETE /api/memory` (facts)
-   - Supabase JWT verification (JWKS) + `profiles` upsert on first login
-   - quota check against `usage_counters` before any LLM call
-2. **Demo seed script** — fictional company workspace, ~20 chunks, idempotent.
-3. **React frontend** — chat, inline citations, sources panel, memory viewer.
-4. **Deploy** — Render (Docker), Vercel, keep-alive cron, README with screenshots.
-5. **Alembic** — capture the schema once it stops moving.
-6. **Real connectors** — Notion first (official MCP server), then Jira, Gmail.
+Only deployment remains to hit the goal (a public URL a recruiter can open).
+
+1. **Push** — `main` is ahead of `origin/main`; the user runs `git push`
+   (no stored credentials in this environment).
+2. **Render**: New + → Blueprint → this repo. Provide `LLM_API_KEY`,
+   `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`. `/health` is the check.
+3. **Vercel**: import repo, root `frontend`, set `VITE_SUPABASE_URL`,
+   `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL` (Render URL).
+4. **Wire the two together**: set Render `API_CORS_ORIGINS` to the Vercel URL;
+   set the repo variable `API_URL` to the Render URL for the keep-alive cron.
+5. **Enable guest sign-in** in Supabase (Authentication → Sign In / Providers →
+   Anonymous sign-ins). Without it the landing page's main button errors.
+6. After both are live: repeat the headless-Chrome check against production.
+
+Then, in value order: Alembic capture, real connectors (Notion → Jira → Gmail),
+eval harness, remove ChromaDB.
 
 ---
 
@@ -148,3 +182,8 @@ filtered inside `PgVectorStore._scope`, the single isolation boundary.
 - **2026-11-30** — first commit pushed to GitHub.
 - **2026-12-04** — backend package restructure; Supabase + pgvector data layer
   verified end to end.
+- **2026-12-04** — FastAPI layer (JWT, SSE, threads, memory, quota, documents),
+  demo seed, integration suite.
+- **2026-12-04** — React + Vite UI complete and driven in headless Chrome with a
+  real session; Docker image built and run; Render blueprint, Vercel config and
+  keep-alive cron added; README written.
