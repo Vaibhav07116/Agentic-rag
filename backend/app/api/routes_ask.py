@@ -120,6 +120,7 @@ def ask(
                 result.get("answer", ""),
                 result.get("citations", []),
                 result.get("confidence", 0.0),
+                result.get("insufficient_evidence", False),
             )
 
     return StreamingResponse(events(), media_type="text/event-stream", headers=SSE_HEADERS)

@@ -183,23 +183,30 @@ class EvidenceManager:
         Numbering is assigned here, deterministically, so the prompt and the
         verification step agree on what [3] means.
 
-        Ordering is round-robin across sources rather than a flat confidence
-        sort. Sorting purely by confidence clusters one source at the top
-        (Jira issues are recent and high-trust), which means a truncated
-        prompt silently drops Notion and Gmail entirely. Interleaving
-        guarantees every source is visible to the model early.
+        Ordering is round-robin across sources, but both the buckets and the
+        items inside them are ordered by similarity to the question. The
+        round-robin keeps every source visible early (a pure confidence sort
+        lets recent Jira issues crowd Notion and Gmail out of a truncated
+        prompt). Ordering by similarity keeps the most relevant document in the
+        first slot: the eval caught a model refusing to answer while the
+        correct document sat at position four behind unrelated emails.
         """
-        items = self.get_sorted_by_confidence()
+        items = sorted(self._evidence, key=lambda item: item.similarity_score, reverse=True)
 
         buckets: dict[str, list[EvidenceItem]] = {}
         for item in items:
             buckets.setdefault(item.source, []).append(item)
 
+        # Strongest source first, so the single best item leads the prompt.
+        order = sorted(
+            buckets, key=lambda source: buckets[source][0].similarity_score, reverse=True
+        )
+
         ordered: list[EvidenceItem] = []
         while any(buckets.values()):
-            for bucket in buckets.values():
-                if bucket:
-                    ordered.append(bucket.pop(0))
+            for source in order:
+                if buckets[source]:
+                    ordered.append(buckets[source].pop(0))
 
         if limit:
             ordered = ordered[:limit]

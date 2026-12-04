@@ -29,6 +29,17 @@ def main() -> int:
 
     Base.metadata.create_all(engine)
 
+    # `create_all` does not alter an existing table, and this column was
+    # added after the first deployment. IF NOT EXISTS keeps the script
+    # idempotent until Alembic takes over.
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "alter table messages add column if not exists "
+                "insufficient boolean not null default false"
+            )
+        )
+
     inspector = inspect(engine)
     tables = sorted(inspector.get_table_names())
     print(f"database ready — {len(tables)} tables: {', '.join(tables)}")

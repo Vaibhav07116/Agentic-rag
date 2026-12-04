@@ -5,6 +5,9 @@
 *.pem
 *.key
 
+# ── Eval output (timestamped runs; regenerate rather than commit) ─────
+evals/results/
+
 # ── Local data (vector store, memory, model preference) ──────────────
 data/
 *.sqlite3

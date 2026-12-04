@@ -65,6 +65,7 @@ class AgentState(TypedDict, total=False):
     answer: str
     citations: list[dict[str, Any]]
     invalid_citations: list[str]
+    insufficient_evidence: bool
     confidence: float
     report: dict[str, Any]
     logs: Annotated[list[str], operator.add]
@@ -179,6 +180,42 @@ NO_EVIDENCE_ANSWER = (
     "could not be verified."
 )
 
+# The model is told to start with this line when the evidence does not answer
+# the question. It is stripped before the answer is shown, but it gives the
+# system (and the eval harness) a deterministic refusal flag instead of relying
+# on guessing from prose.
+INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
+
+_INSUFFICIENT_RE = re.compile(rf"^\s*{INSUFFICIENT_EVIDENCE}\b[\s:.\-]*", re.IGNORECASE)
+
+
+def is_insufficient(answer: str) -> bool:
+    """True when the model declined to answer for lack of support."""
+    return bool(_INSUFFICIENT_RE.match(answer)) or answer.strip() == NO_EVIDENCE_ANSWER.strip()
+
+
+def strip_insufficient(answer: str) -> str:
+    """Remove the control sentinel so it never reaches the user."""
+    return _INSUFFICIENT_RE.sub("", answer, count=1).strip()
+
+
+def _sentinel_decision(buffer: str) -> tuple[str, bool] | None:
+    """Decide what to do with the buffered start of a streamed answer.
+
+    Returns None while the buffer could still turn out to be the sentinel,
+    otherwise (text_to_emit, still_holding).
+    """
+    probe = buffer.lstrip()
+    if not probe:
+        return None
+    if len(probe) <= len(INSUFFICIENT_EVIDENCE):
+        if INSUFFICIENT_EVIDENCE.startswith(probe.upper()):
+            return None
+        return buffer, False
+    if probe.upper().startswith(INSUFFICIENT_EVIDENCE):
+        return probe[len(INSUFFICIENT_EVIDENCE):].lstrip(" \t:.-"), False
+    return buffer, False
+
 
 class AgenticOrchestrator:
     def __init__(
@@ -229,6 +266,7 @@ class AgenticOrchestrator:
             "answer": "",
             "citations": [],
             "invalid_citations": [],
+            "insufficient_evidence": False,
             "confidence": 0.0,
             "report": {},
             "logs": [],
@@ -288,7 +326,7 @@ class AgenticOrchestrator:
     def _select_tools(self, state: AgentState) -> dict[str, Any]:
         """Pick the minimum set of sources that can answer the sub-questions."""
         subtasks = state.get("subtasks") or [state.get("query", "")]
-        enabled = set(settings.enabled_sources)
+        enabled = set(settings.enabled_sources) if settings.use_mock_connectors else set()
 
         keywords = {
             "gmail": {"email", "mail", "thread", "discussion", "decision", "reply", "inbox"},
@@ -316,6 +354,10 @@ class AgenticOrchestrator:
 
         skipped = sorted(enabled - set(chosen))
         logs = [f"Selected sources: {', '.join(chosen) or 'none'}"]
+        if not enabled:
+            logs.append(
+                "No live connectors configured; answer will cite documents only."
+            )
         if skipped:
             logs.append(f"Skipped: {', '.join(skipped)} (no sub-question required them)")
         return {
@@ -330,7 +372,13 @@ class AgenticOrchestrator:
         subtasks = state.get("subtasks") or []
 
         if not selected:
-            return {"tool_results": {}, "errors": ["No tools selected."]}
+            # Normal when no connectors are configured: documents are the only
+            # source. Not an error — the refusal path still depends on whether
+            # retrieval found anything.
+            return {
+                "tool_results": {},
+                "logs": ["No tool calls: answering from the document store."],
+            }
 
         results: dict[str, dict[str, Any]] = {}
         started = time.time()
@@ -529,10 +577,16 @@ class AgenticOrchestrator:
             "RULES:\n"
             "1. Every factual sentence must end with one or more markers like [1] or [2][3].\n"
             "2. Only cite markers that appear in the evidence below. Never invent a marker.\n"
-            "3. If the evidence is insufficient, say exactly what is missing.\n"
-            "4. If two sources disagree, state both positions with their markers.\n"
-            "5. Prefer newer evidence when sources conflict, and say that you did.\n"
-            "6. Never use outside knowledge.\n\n"
+            "3. Read every evidence block before deciding something is missing; the most "
+            "relevant block is first, and later blocks may still contain the answer.\n"
+            f"4. If the evidence does not answer the question at all, start with a line "
+            f"containing only {INSUFFICIENT_EVIDENCE}, then say in one sentence what is "
+            "missing. Do not guess and do not pad with unrelated facts. If a figure is "
+            "described as approximate, projected or estimated, answer with it and say so: "
+            "that is still an answer.\n"
+            "5. If two sources disagree, state both positions with their markers.\n"
+            "6. Prefer newer evidence when sources conflict, and say that you did.\n"
+            "7. Never use outside knowledge.\n\n"
             "Answer in 3-6 short paragraphs. No 'Sources:' section; the system adds it."
         )
         user = (
@@ -575,6 +629,15 @@ class AgenticOrchestrator:
         sources = state.get("sources", [])
         valid_markers = {s["marker"] for s in sources}
 
+        # The sentinel is a control signal, not prose. Strip it before the
+        # answer is stored or shown, and remember that the model declined.
+        insufficient = is_insufficient(answer)
+        if insufficient:
+            answer = strip_insufficient(answer)
+            if not answer:
+                answer = NO_EVIDENCE_ANSWER
+
+
         used: list[int] = []
         invalid: list[str] = []
 
@@ -608,15 +671,19 @@ class AgenticOrchestrator:
         report = dict(state.get("report") or {})
         base = 0.55 if citations else 0.0
         coverage = min(1.0, len(citations) / max(1, len(sources)))
-        confidence = round(min(1.0, base + 0.35 * coverage), 2) if citations else 0.0
+        # A refusal is not a confident answer, however many sources it lists.
+        confidence = 0.0 if insufficient else round(min(1.0, base + 0.35 * coverage), 2)
 
         logs = [f"Verified {len(citations)}/{len(sources)} sources used as citations."]
+        if insufficient:
+            logs.append("Model reported the evidence as insufficient; confidence forced to 0.")
         if invalid:
             logs.append(f"Rejected {len(invalid)} invalid citation markers.")
         return {
             "answer": cleaned,
             "citations": citations,
             "invalid_citations": invalid,
+            "insufficient_evidence": insufficient,
             "confidence": confidence,
             "report": report,
             "logs": logs,
@@ -673,9 +740,30 @@ class AgenticOrchestrator:
             state["logs"] = [*state.get("logs", []), "No evidence available; skipped generation."]
         else:
             try:
+                # Hold the first few characters back: if the model declines,
+                # the sentinel must not flash up in the UI before the verifier
+                # strips it.
+                held = ""
+                holding = True
                 for token in self.llm.chat_stream(messages, temperature=0.1):
                     parts.append(token)
-                    yield {"type": "token", "text": token}
+                    if not holding:
+                        yield {"type": "token", "text": token}
+                        continue
+
+                    held += token
+                    decision = _sentinel_decision(held)
+                    if decision is None:
+                        continue
+                    text, holding = decision
+                    if text:
+                        yield {"type": "token", "text": text}
+                    held = ""
+
+                if holding and held:
+                    text = strip_insufficient(held) if is_insufficient(held) else held
+                    if text:
+                        yield {"type": "token", "text": text}
                 state["logs"] = [*state.get("logs", []), "Answer generated."]
             except LLMError as exc:
                 # If nothing was emitted yet, the client still gets a message
@@ -703,6 +791,7 @@ class AgenticOrchestrator:
             "citations": final.get("citations", []),
             "sources": final.get("sources", []),
             "confidence": final.get("confidence", 0.0),
+            "insufficient_evidence": bool(final.get("insufficient_evidence", False)),
             "subtasks": final.get("subtasks", []),
             "selected_tools": final.get("selected_tools", []),
             "documents_retrieved": len(final.get("document_hits", [])),
@@ -731,6 +820,8 @@ def render_result(result: dict[str, Any]) -> str:
 
     lines.append("")
     lines.append(f"confidence: {result.get('confidence', 0.0):.2f}")
+    if result.get("insufficient_evidence"):
+        lines.append("evidence: insufficient — answered only to say what is missing")
     if result.get("invalid_citations"):
         lines.append(f"rejected markers: {', '.join(result['invalid_citations'])}")
     return "\n".join(lines)

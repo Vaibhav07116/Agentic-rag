@@ -21,8 +21,11 @@ company data, so no OAuth or API key is needed to try it.
    matches every `[n]` marker against the evidence that was actually retrieved.
    Unknown markers become `[unverified]` and the response is flagged.
 2. **No evidence means no answer.** If retrieval returns nothing above the
-   relevance floor, the graph returns a refusal. There is no "general
-   knowledge" fallback, because that is exactly where hallucinations start.
+   relevance floor, the graph returns a refusal. If evidence exists but does
+   not answer the question, the model must open with `INSUFFICIENT_EVIDENCE`;
+   the server strips that sentinel and flags the turn, so a refusal is a
+   machine-checkable outcome rather than a turn of phrase. There is no
+   "general knowledge" fallback, because that is where hallucinations start.
 3. **The model never chooses what happens next.** It plans *what to search for*;
    a fixed LangGraph state machine decides *which step runs*. Every transition
    is inspectable and testable.
@@ -125,7 +128,7 @@ cp .env.example .env          # fill in the values below
 
 ```bash
 .venv/bin/python backend/scripts/init_db.py     # extension + 6 tables
-.venv/bin/python backend/scripts/seed_demo.py   # 7 fictional documents
+.venv/bin/python backend/scripts/seed_demo.py   # 13 fictional documents
 ```
 
 ### Run
@@ -182,8 +185,8 @@ the version whose citation markers passed verification.
 
 ```bash
 cd backend
-../.venv/bin/python -m pytest                     # 30 offline tests, no key, no network
-RUN_DB_TESTS=1 ../.venv/bin/python -m pytest      # + 9 tests against real Postgres
+../.venv/bin/python -m pytest                     # 44 offline tests, no key, no network
+RUN_DB_TESTS=1 ../.venv/bin/python -m pytest      # + 10 tests against real Postgres
 ../.venv/bin/python -m ruff check .
 ```
 
@@ -191,6 +194,40 @@ The offline suite uses a deterministic `FakeLLM`, so the full nine-node graph
 runs in about two seconds. The integration suite exercises the real database,
 pgvector, JWT claims and SSE serialisation; it creates and deletes one
 throwaway user.
+
+### Evaluation
+
+```bash
+cd backend
+../.venv/bin/python -m evals              # 22 questions against the real model + database
+../.venv/bin/python -m evals --offline    # harness check, no network
+```
+
+The golden set (`evals/golden.py`) pairs questions with the documents that must
+be retrieved, plus four questions the corpus cannot answer. Nothing is graded
+by another model: every number comes from what the pipeline actually returned.
+
+Latest run over the 13-document demo workspace:
+
+| Metric | Result | Meaning |
+|---|---|---|
+| recall@k | **1.00** | every expected document was retrieved |
+| MRR | **0.94** | the right document was usually ranked first |
+| refusal accuracy | **1.00** | all four unanswerable questions were refused |
+| citation coverage | **1.00** | every answer sentence carried a marker |
+| invalid markers | **0** | no invented citation survived verification |
+| latency p50 / p95 | **6.7 s / 27 s** | p95 is a saturated primary timing out before the fallback |
+
+Two failures in the first run were real bugs, not model noise, and both are
+fixed: titles were not embedded (so a ticket id like `ATLAS-155` matched
+nothing), and evidence was ordered by source round-robin, which buried the
+relevant document at position four. A third was the golden set being too
+strict: the handover notes answer the `ATLAS-142` question just as well as the
+ticket does.
+
+This is a regression harness on a small corpus, not a benchmark. It says the
+retrieval and grounding paths work and stay working; it does not prove
+answer quality on an arbitrary mailbox.
 
 ---
 
@@ -252,7 +289,9 @@ backend/
     api/         auth, routes (health, ask, threads, memory, documents), quota
     connectors/  source contract + typed stubs
     cli.py       python -m app.cli {selftest,health,ask,chat,search,ingest,memory}
+    demo_data.py the fictional Northwind Labs workspace (13 documents)
     main.py      FastAPI app
+  evals/         golden set, scoring, runner (python -m evals)
   tests/         offline suite + DB integration suite
   scripts/       init_db, seed_demo, verify_db
 frontend/
@@ -266,15 +305,22 @@ render.yaml      Render blueprint
 
 ## Honest limitations
 
-- **The Gmail/Notion/Jira connectors are typed stubs.** They return realistic
-  mock items behind a stable contract; real OAuth connectors are the next
-  phase. The retrieval, citation and streaming machinery is real.
+- **The Gmail/Notion/Jira connectors are typed stubs.** Their canned items
+  are fabricated text, and a live check showed the model citing them as
+  evidence, so they are **off by default** (`USE_MOCK_CONNECTORS=false`).
+  The demo answers from the seeded documents only. Real OAuth connectors
+  replace the mock registry; the retrieval, citation and streaming
+  machinery is real.
 - **The per-IP limiter is in-process.** It assumes one API instance, which is
   what the free tier provides. Horizontal scaling needs Redis or Postgres.
 - **The free Gemini tier may use inputs to improve Google's products.** Demo
   data is fictional; do not connect a real mailbox without disclosing that.
-- **Retrieval quality is judged by inspection, not a golden set.** An eval
-  harness is the main missing piece on the quality side.
+- **The eval set is small.** 22 cases over 13 documents catches regressions
+  and grounding failures, but it is not a benchmark of answer quality.
+- **Citation support is checked structurally, not semantically.** The server
+  proves a marker points at retrieved evidence; it does not prove the
+  sentence is entailed by that evidence. That needs an entailment model and
+  is deliberately out of scope.
 - **Tool results are not persisted to the vector store**, so they are only
   searchable within the turn that fetched them.
 

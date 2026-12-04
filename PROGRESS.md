@@ -28,12 +28,13 @@ workspace and gets a cited answer — no setup, no OAuth, no key of their own.**
 ## ✅ Verified working (2026-12-04)
 
 ```
-pytest -q (from backend/)          → 30 passed, 9 skipped
-RUN_DB_TESTS=1 pytest -q           → 39 passed (real Supabase)
+pytest -q (from backend/)          → 44 passed, 10 skipped
+RUN_DB_TESTS=1 pytest -q           → 54 passed (real Supabase)
 ruff check .                       → All checks passed
 npm run build (from frontend/)      → tsc clean, vite build ok
 docker build + docker run          → /health ok:true, DB 17.12, /api/ask 401 without token
 python -m app.cli health            → ok: true, gemini, embeddings 1536-dim
+python -m evals                    → 22/22, recall 1.00, MRR 0.94, refusal 1.00
 ```
 
 End-to-end, with real auth and the real model:
@@ -73,8 +74,10 @@ backend/
     api/         auth, schemas, quota, routes_{ask,health,threads,memory,documents}
     connectors/  SourceItem contract + typed stubs
     services.py  shared dependencies (llm, store, session)
+    demo_data.py the fictional Northwind Labs workspace (13 documents)
     cli.py       python -m app.cli
     main.py      FastAPI app + lifespan (model warm-up)
+  evals/         golden set, metrics, runner (python -m evals)
   tests/         offline suite + real-DB integration suite
   scripts/       init_db.py, verify_db.py, seed_demo.py
   pyproject.toml package metadata + ruff/pytest config
@@ -142,7 +145,8 @@ filtered inside `PgVectorStore._scope`, the single isolation boundary.
 
 ## Next steps
 
-Only deployment remains to hit the goal (a public URL a recruiter can open).
+Deployment is the only thing between this and the goal (a public URL a
+recruiter can open). The eval harness is built and passing.
 
 1. **Push** — `main` is ahead of `origin/main`; the user runs `git push`
    (no stored credentials in this environment).
@@ -157,7 +161,7 @@ Only deployment remains to hit the goal (a public URL a recruiter can open).
 6. After both are live: repeat the headless-Chrome check against production.
 
 Then, in value order: Alembic capture, real connectors (Notion → Jira → Gmail),
-eval harness, remove ChromaDB.
+remove ChromaDB.
 
 ---
 
@@ -187,3 +191,9 @@ eval harness, remove ChromaDB.
 - **2026-12-04** — React + Vite UI complete and driven in headless Chrome with a
   real session; Docker image built and run; Render blueprint, Vercel config and
   keep-alive cron added; README written.
+- **2026-12-04** — eval harness (22 cases, no LLM judge). It immediately found
+  three real defects: stub connectors fabricating citable evidence (now off by
+  default), titles missing from the embedding, and relevance buried by
+  source round-robin ordering. Also fixed a reseed that could empty the
+  workspace, and batched vector writes after the pooler dropped a 420 KB
+  INSERT.

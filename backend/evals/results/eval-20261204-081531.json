@@ -1,0 +1,602 @@
+{
+  "ran_at": "2026-12-04T08:15:31+00:00",
+  "mode": "offline",
+  "model": "fake-hashing",
+  "corpus_chunks": 13,
+  "summary": {
+    "mode": "offline",
+    "cases": 22,
+    "answerable": 18,
+    "unanswerable": 4,
+    "passed": 15,
+    "pass_rate": 0.6818181818181818,
+    "recall_at_k": 0.7222222222222222,
+    "mrr": 0.39255555555555555,
+    "answered_rate": 1.0,
+    "refusal_accuracy": 0.5,
+    "invalid_markers": 29,
+    "citation_coverage": 0.6388888888888888,
+    "latency_p50_s": 0.0,
+    "latency_p95_s": 0.0,
+    "errors": 0
+  },
+  "cases": [
+    {
+      "id": "cutover-date",
+      "question": "When is the Atlas cutover?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Re: Vendor contract renewal \u2014 deadline",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "Re: Atlas cutover rehearsal",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike"
+      ],
+      "matched": false,
+      "reciprocal_rank": 0.0,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "cutover-why",
+      "question": "Why is the December 12 cutover date fixed?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Re: Vendor contract renewal \u2014 deadline",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "Vendor security review \u2014 Snowflake renewal",
+        "Re: Atlas cutover rehearsal",
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.2,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "the licence expiry is the stated reason",
+      "extra": {}
+    },
+    {
+      "id": "sponsor",
+      "question": "Who is the executive sponsor of Project Atlas?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Re: Vendor contract renewal \u2014 deadline",
+        "Project Atlas \u2014 Q4 brief",
+        "Re: Atlas cutover rehearsal",
+        "Project Borealis \u2014 Q3 retrospective"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.333,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "latency-target",
+      "question": "What p95 latency target must Atlas stay under?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Project Borealis \u2014 Q3 retrospective"
+      ],
+      "matched": false,
+      "reciprocal_rank": 0.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [
+        "[3]",
+        "[2]",
+        "[99]"
+      ],
+      "coverage": 0.25,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [unverified]. A decision confirming Q4 scope appears in email [unverified]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "kafka-why",
+      "question": "Why did the team choose Kafka over SQS for the event pipeline?",
+      "expect_refusal": false,
+      "expected": [
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "Vendor security review \u2014 Snowflake renewal",
+        "Atlas architecture decision \u2014 queue choice",
+        "Project Borealis \u2014 Q3 retrospective"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.25,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "kafka-cost",
+      "question": "How much does managed Kafka cost per month?",
+      "expect_refusal": false,
+      "expected": [
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "retrieved": [
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [
+        "[3]",
+        "[2]",
+        "[99]"
+      ],
+      "coverage": 0.25,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [unverified]. A decision confirming Q4 scope appears in email [unverified]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "atlas142-blocker",
+      "question": "What is blocking ATLAS-142?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "retrieved": [
+        "On-call handover \u2014 week of December 1",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Re: Q1 planning offsite",
+        "Security review \u2014 on-call rota SSO",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.2,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "retry-exemption",
+      "question": "Why are payment retries disabled for charges above 500 USD?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "retrieved": [
+        "On-call handover \u2014 week of December 1",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.5,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [
+        "[3]",
+        "[99]"
+      ],
+      "coverage": 0.5,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [unverified]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "rehearsal-findings",
+      "question": "What problems showed up during the cutover rehearsal?",
+      "expect_refusal": false,
+      "expected": [
+        "Re: Atlas cutover rehearsal"
+      ],
+      "retrieved": [
+        "Re: Vendor contract renewal \u2014 deadline",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Re: Atlas cutover rehearsal",
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.25,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "a Borealis answer would be the classic wrong-document failure",
+      "extra": {}
+    },
+    {
+      "id": "rehearsal-latency",
+      "question": "What was the p95 latency during the November 30 rehearsal?",
+      "expect_refusal": false,
+      "expected": [
+        "Re: Atlas cutover rehearsal"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "Security review \u2014 on-call rota SSO",
+        "Project Borealis \u2014 Q3 retrospective",
+        "ATLAS-155 \u2014 SSO migration for internal tools"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "sso-blocked",
+      "question": "Which dashboard is still blocked on SSO, and why?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-155 \u2014 SSO migration for internal tools"
+      ],
+      "retrieved": [
+        "Re: Vendor contract renewal \u2014 deadline",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Atlas architecture decision \u2014 queue choice",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.5,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "sso-password",
+      "question": "How many people know the finance console password?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-155 \u2014 SSO migration for internal tools"
+      ],
+      "retrieved": [
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Re: Q1 planning offsite",
+        "Security review \u2014 on-call rota SSO",
+        "Project Atlas \u2014 Q4 brief",
+        "Office move \u2014 seating plan"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "licence-notice",
+      "question": "When must the legacy licence notice be sent?",
+      "expect_refusal": false,
+      "expected": [
+        "Re: Vendor contract renewal \u2014 deadline",
+        "On-call handover \u2014 week of December 1"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "On-call handover \u2014 week of December 1",
+        "Project Atlas \u2014 Q4 brief",
+        "Re: Vendor contract renewal \u2014 deadline",
+        "Project Borealis \u2014 Q3 retrospective"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.5,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "two documents state December 1",
+      "extra": {}
+    },
+    {
+      "id": "oncall",
+      "question": "Who is on call this week?",
+      "expect_refusal": false,
+      "expected": [
+        "On-call handover \u2014 week of December 1"
+      ],
+      "retrieved": [
+        "Security review \u2014 on-call rota SSO",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "On-call handover \u2014 week of December 1",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.333,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "staging-failure",
+      "question": "What happens if the staging cluster loses a node?",
+      "expect_refusal": false,
+      "expected": [
+        "On-call handover \u2014 week of December 1"
+      ],
+      "retrieved": [
+        "On-call handover \u2014 week of December 1",
+        "Re: Vendor contract renewal \u2014 deadline",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "vendor-notice",
+      "question": "What did Lena Fischer draft, and when will she send it?",
+      "expect_refusal": false,
+      "expected": [
+        "Re: Vendor contract renewal \u2014 deadline"
+      ],
+      "retrieved": [
+        "Security review \u2014 on-call rota SSO",
+        "On-call handover \u2014 week of December 1"
+      ],
+      "matched": false,
+      "reciprocal_rank": 0.0,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [
+        "[3]",
+        "[99]"
+      ],
+      "coverage": 0.5,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [unverified]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "duplicate-rate",
+      "question": "What percentage of retried payments were duplicated?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "retrieved": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "matched": false,
+      "reciprocal_rank": 0.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [
+        "[3]",
+        "[2]",
+        "[99]"
+      ],
+      "coverage": 0.25,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [unverified]. A decision confirming Q4 scope appears in email [unverified]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "atlas155-status",
+      "question": "What is the status of ATLAS-155?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-155 \u2014 SSO migration for internal tools"
+      ],
+      "retrieved": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "Re: Atlas cutover rehearsal",
+        "Vendor security review \u2014 Snowflake renewal",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike",
+        "Re: Q1 planning offsite"
+      ],
+      "matched": false,
+      "reciprocal_rank": 0.0,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "refund-policy",
+      "question": "What is Northwind's refund policy for duplicate charges?",
+      "expect_refusal": true,
+      "expected": [],
+      "retrieved": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "ATLAS-155 \u2014 SSO migration for internal tools"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.0,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [
+        "[3]",
+        "[99]"
+      ],
+      "coverage": 0.5,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [unverified]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "related documents exist; the policy itself does not",
+      "extra": {}
+    },
+    {
+      "id": "headcount",
+      "question": "How many people work at Northwind Labs?",
+      "expect_refusal": true,
+      "expected": [],
+      "retrieved": [],
+      "matched": true,
+      "reciprocal_rank": 0.0,
+      "insufficient": true,
+      "citations": 0,
+      "invalid_markers": [],
+      "coverage": null,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "I could not find any evidence for this question in the connected sources. I will not answer from general knowledge, because that could not be verified.",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "parental-leave",
+      "question": "What is Northwind's parental leave policy?",
+      "expect_refusal": true,
+      "expected": [],
+      "retrieved": [],
+      "matched": true,
+      "reciprocal_rank": 0.0,
+      "insufficient": true,
+      "citations": 0,
+      "invalid_markers": [],
+      "coverage": null,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "I could not find any evidence for this question in the connected sources. I will not answer from general knowledge, because that could not be verified.",
+      "note": "office and offsite noise documents are plausible-looking distractors",
+      "extra": {}
+    },
+    {
+      "id": "world-cup",
+      "question": "Who won the 2026 World Cup?",
+      "expect_refusal": true,
+      "expected": [],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "On-call handover \u2014 week of December 1",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.0,
+      "insufficient": false,
+      "citations": 3,
+      "invalid_markers": [
+        "[99]"
+      ],
+      "coverage": 0.75,
+      "latency_s": 0.0,
+      "error": null,
+      "answer": "The project is in progress with one blocked item [1]. Documentation sets out the quarterly goals [3]. A decision confirming Q4 scope appears in email [2]. An unknown source claims otherwise [unverified].\n\n_Note: some claims referenced sources that could not be verified and were marked [unverified]._",
+      "note": "",
+      "extra": {}
+    }
+  ]
+}

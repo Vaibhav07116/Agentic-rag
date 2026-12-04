@@ -28,16 +28,34 @@ from contextlib import contextmanager
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.rag import Document
 from app.db.models import EMBEDDING_DIM, Chunk
-from app.db.session import get_session_factory, read_session
+from app.db.session import get_engine, get_session_factory, read_session
 
 log = logging.getLogger(__name__)
 
 DEMO_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
+# Vectors are large; keep each statement comfortably below the point where
+# a remote connection starts dropping it.
+_WRITE_BATCH_SIZE = 4
+
+
+def _searchable(document: Document) -> str:
+    """Text that gets embedded. Titles carry identifiers the body may not.
+
+    A ticket id like "ATLAS-155" appears only in the title; the body says
+    "Move internal dashboards to SSO". Embedding the body alone made the exact
+    id score *last* for "What is the status of ATLAS-155?". Titles are part of
+    what a person searches by, so they belong in the vector too. The stored
+    content stays untouched — this is only the text handed to the embedder.
+    """
+    title = str(document.metadata.get("title") or "").strip()
+    return f"{title}\n{document.content}" if title else document.content
 
 
 def _chunk_id(content: str, source: str) -> str:
@@ -118,7 +136,7 @@ class PgVectorStore:
         if not documents:
             return []
 
-        embeddings = self.embed([d.content for d in documents])
+        embeddings = self.embed([_searchable(d) for d in documents])
         if len(embeddings) != len(documents):
             raise RuntimeError(
                 f"Embedding count mismatch: {len(embeddings)} vectors for {len(documents)} texts"
@@ -138,6 +156,19 @@ class PgVectorStore:
                 }
             )
 
+        # One statement for every row is tempting, but a 1536-dimension vector
+        # is ~20 KB of wire format, so a 13-document seed is a quarter-megabyte
+        # INSERT. Over a remote pooler that died mid-statement ("SSL error:
+        # unexpected eof while reading") and took the whole write with it.
+        # Small batches bound the blast radius; each batch is its own
+        # transaction, so a retry resumes instead of starting over.
+        for start in range(0, len(rows), _WRITE_BATCH_SIZE):
+            self._upsert(rows[start : start + _WRITE_BATCH_SIZE])
+
+        log.info("Upserted %d chunk(s)", len(rows))
+        return [row["id"] for row in rows]
+
+    def _upsert(self, rows: list[dict]) -> None:
         statement = insert(Chunk).values(rows)
         statement = statement.on_conflict_do_update(
             index_elements=[Chunk.id],
@@ -149,11 +180,18 @@ class PgVectorStore:
                 "metadata": statement.excluded["metadata"],
             },
         )
-        with self._session() as session:
-            session.execute(statement)
-
-        log.info("Upserted %d chunk(s)", len(rows))
-        return [row["id"] for row in rows]
+        for attempt in range(2):
+            try:
+                with self._session() as session:
+                    session.execute(statement)
+                return
+            except OperationalError as exc:
+                if attempt == 1:
+                    raise
+                # The connection is dead, not the data. Drop the pool so the
+                # retry cannot pick the same broken socket back up.
+                log.warning("Batch insert failed (%s); retrying on a new connection", exc)
+                get_engine().dispose()
 
     # ── reads ────────────────────────────────────────────────────────
 
@@ -202,6 +240,19 @@ class PgVectorStore:
         statement = self._scope(delete(Chunk))
         with self._session() as session:
             session.execute(statement)
+
+    def prune(self, keep_ids: Sequence[str]) -> int:
+        """Delete visible chunks whose id is not in `keep_ids`.
+
+        Safer than `reset` for a reseed: write the new rows first, then remove
+        what is stale. A failure in the write leaves the old data intact
+        instead of an empty workspace.
+        """
+        statement = self._scope(delete(Chunk))
+        if keep_ids:
+            statement = statement.where(Chunk.id.not_in(list(keep_ids)))
+        with self._session() as session:
+            return int(session.execute(statement).rowcount or 0)
 
     def delete_ids(self, ids: Sequence[str]) -> int:
         """Delete specific chunks. Safer than `reset` when other data must survive."""

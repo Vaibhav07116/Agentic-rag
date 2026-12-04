@@ -25,6 +25,8 @@ export interface Message {
   content: string;
   citations: Citation[];
   confidence?: number | null;
+  /** The model declined for lack of support; the answer says what is missing. */
+  insufficient?: boolean;
   created_at?: string;
 }
 
@@ -49,6 +51,7 @@ export interface AskResult {
   confidence: number;
   sources: Source[];
   invalid_citations: string[];
+  insufficient_evidence: boolean;
   documents_retrieved: number;
 }
 

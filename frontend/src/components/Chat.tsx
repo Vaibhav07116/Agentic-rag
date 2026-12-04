@@ -50,7 +50,7 @@ export default function Chat({
               Ask the demo workspace
             </h2>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-400">
-              Seven fictional documents from Gmail, Notion, Jira and notes are
+              Thirteen fictional documents from Gmail, Notion, Jira and notes are
               indexed. Answers cite them, and the server rejects citations the
               model invents.
             </p>
@@ -82,10 +82,20 @@ export default function Chat({
                   <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
                     Atlas
                   </span>
-                  {typeof message.confidence === "number" && message.confidence > 0 && (
-                    <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-500">
-                      confidence {message.confidence.toFixed(2)}
+                  {message.insufficient ? (
+                    <span
+                      title="The retrieved evidence did not answer this question, so the system refused rather than guess."
+                      className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300 ring-1 ring-amber-400/20"
+                    >
+                      no supporting evidence
                     </span>
+                  ) : (
+                    typeof message.confidence === "number" &&
+                    message.confidence > 0 && (
+                      <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-500">
+                        confidence {message.confidence.toFixed(2)}
+                      </span>
+                    )
                   )}
                 </div>
                 <CitationText

@@ -46,6 +46,7 @@ def _message(message: Message) -> dict:
         "content": message.content,
         "citations": message.citations or [],
         "confidence": message.confidence,
+        "insufficient": bool(message.insufficient),
         "created_at": message.created_at.isoformat() if message.created_at else None,
     }
 
@@ -137,6 +138,7 @@ def add_turn(
     answer: str,
     citations: list[dict] | None = None,
     confidence: float | None = None,
+    insufficient: bool = False,
 ) -> None:
     """Persist a question and its answer in one transaction.
 
@@ -152,6 +154,7 @@ def add_turn(
                 content=answer,
                 citations=citations or [],
                 confidence=confidence,
+                insufficient=insufficient,
             )
         )
         thread = session.get(Thread, thread_id)

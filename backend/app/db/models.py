@@ -21,6 +21,7 @@ from datetime import date, datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     Float,
@@ -100,6 +101,11 @@ class Message(Base):
     content: Mapped[str] = mapped_column(Text)
     citations: Mapped[list | None] = mapped_column(JSONB)
     confidence: Mapped[float | None] = mapped_column(Float)
+    # True when the model declined for lack of support. Stored so a refusal
+    # still reads as a refusal after a reload, not as a low-confidence answer.
+    insufficient: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, server_default="false"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

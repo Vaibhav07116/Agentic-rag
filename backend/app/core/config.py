@@ -238,6 +238,20 @@ class Settings(BaseSettings):
     enable_notion: bool = True
     enable_jira: bool = True
 
+    # The connectors are still stubs; their canned items are *fabricated text*
+    # that looks like evidence. A live check showed exactly why that matters:
+    # asked about a refund policy, the model wrote "the policy is documented in
+    # Notion [4]" citing an item whose body was "Search Notion documentation
+    # for ...". Structurally valid citation, meaningless support.
+    #
+    # Off by default, so the demo answers only from documents that actually
+    # exist. Tests turn it on to exercise the tool path; real connectors will
+    # replace the mock registry rather than re-enable this flag.
+    use_mock_connectors: bool = Field(
+        default=False,
+        description="Serve canned gmail/notion/jira items. Off: no fabricated evidence.",
+    )
+
     # ── Misc ─────────────────────────────────────────────────────────
     debug_mode: bool = False
 

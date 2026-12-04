@@ -257,3 +257,43 @@ def test_streaming_matches_invoke_and_verifies_citations(tmp_path):
     assert result["answer"].startswith(streamed.split("[99]")[0])
     assert result["citations"], "no citation was verified"
     assert result["confidence"] > 0
+
+
+# ── Refusal signal ───────────────────────────────────────────────────
+
+def test_model_refusal_is_flagged_and_the_sentinel_never_surfaces(tmp_path):
+    """A decline must be machine-detectable, not guessed from prose.
+
+    The model is told to open with INSUFFICIENT_EVIDENCE when the evidence
+    does not answer the question. The sentinel is a control signal: it sets a
+    flag the API and eval harness can read, and it must never be shown.
+    """
+    from app.core.orchestrator import INSUFFICIENT_EVIDENCE
+
+    orchestrator, _ = make_orchestrator(
+        tmp_path,
+        documents=[("The alpha milestone moved to April 15.", {"source": "notes"})],
+        answer=f"{INSUFFICIENT_EVIDENCE}\nThe evidence does not say who won the match.",
+    )
+
+    result = orchestrator.invoke("Who won the match?")
+    assert result["insufficient_evidence"] is True
+    assert INSUFFICIENT_EVIDENCE not in result["answer"]
+    assert result["answer"].startswith("The evidence does not say")
+    assert result["confidence"] == 0.0
+
+    events = list(orchestrator.stream("Who won the match?"))
+    streamed = "".join(e["text"] for e in events if e["type"] == "token")
+    assert INSUFFICIENT_EVIDENCE not in streamed
+    assert events[-1]["result"]["insufficient_evidence"] is True
+
+
+def test_normal_answer_is_not_flagged_as_a_refusal(tmp_path):
+    orchestrator, _ = make_orchestrator(
+        tmp_path,
+        documents=[("The alpha milestone moved to April 15.", {"source": "notes"})],
+        answer="It moved to April 15 [1].",
+    )
+    result = orchestrator.invoke("When is the alpha milestone?")
+    assert result["insufficient_evidence"] is False
+    assert result["confidence"] > 0

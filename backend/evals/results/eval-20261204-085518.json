@@ -1,0 +1,590 @@
+{
+  "ran_at": "2026-12-04T08:55:18+00:00",
+  "mode": "live",
+  "model": "gemini/gemini-3.8-flash + gemini-embedding-001",
+  "corpus_chunks": 13,
+  "summary": {
+    "mode": "live",
+    "cases": 22,
+    "answerable": 18,
+    "unanswerable": 4,
+    "passed": 18,
+    "pass_rate": 0.8181818181818182,
+    "recall_at_k": 0.8888888888888888,
+    "mrr": 0.6249444444444445,
+    "answered_rate": 0.8333333333333334,
+    "refusal_accuracy": 1.0,
+    "invalid_markers": 0,
+    "citation_coverage": 0.9666666666666667,
+    "latency_p50_s": 6.72,
+    "latency_p95_s": 27.66,
+    "errors": 0
+  },
+  "cases": [
+    {
+      "id": "cutover-date",
+      "question": "When is the Atlas cutover?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "On-call handover \u2014 week of December 1",
+        "Project Atlas \u2014 Q4 brief",
+        "Re: Vendor contract renewal \u2014 deadline",
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.333,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 27.66,
+      "error": null,
+      "answer": "The Atlas cutover is scheduled for December 12 [1][3]. This date was initially established in the Q4 project brief as a fixed milestone to prevent the legacy checkout licence from renewing [3]. \n\nThe December 12 date was recently reaffirmed following a cutover rehearsal on November 30, which successfully tested 10% shadow traffic [1]. Although minor issues with a legacy adapter and a reconciliatio",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "cutover-why",
+      "question": "Why is the December 12 cutover date fixed?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "Security review \u2014 on-call rota SSO",
+        "Project Atlas \u2014 Q4 brief",
+        "Re: Vendor contract renewal \u2014 deadline",
+        "Office move \u2014 seating plan"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.333,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 4.87,
+      "error": null,
+      "answer": "The December 12 cutover date is fixed because the legacy checkout license expires on December 31, and renewing it would cost 240,000 USD per year [3]. \n\nAdditionally, the legacy contract auto-renews on December 31 unless written notice is given 30 days in advance (by December 1) [4].",
+      "note": "the licence expiry is the stated reason",
+      "extra": {}
+    },
+    {
+      "id": "sponsor",
+      "question": "Who is the executive sponsor of Project Atlas?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "On-call handover \u2014 week of December 1",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike",
+        "Project Atlas \u2014 Q4 brief",
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.25,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 8.42,
+      "error": null,
+      "answer": "The executive sponsor of Project Atlas is Priya Raman, who serves as the VP of Engineering [4]. \n\nHer involvement with the project also includes reviewing architectural decisions, such as approving the choice of Apache Kafka for the Atlas event pipeline on September 18, 2026 [5].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "latency-target",
+      "question": "What p95 latency target must Atlas stay under?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "On-call handover \u2014 week of December 1",
+        "Project Atlas \u2014 Q4 brief",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.333,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 4.8,
+      "error": null,
+      "answer": "Atlas must stay under a p95 latency target of 400 ms [1][3]. This target applies to the migration of the checkout platform to the new event-based architecture [3]. \n\nDuring a rehearsal on November 30 where 10% of shadow traffic was moved through the new pipeline, the p95 latency was measured at 310 ms, successfully meeting the requirement [1].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "kafka-why",
+      "question": "Why did the team choose Kafka over SQS for the event pipeline?",
+      "expect_refusal": false,
+      "expected": [
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Atlas architecture decision \u2014 queue choice",
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.25,
+      "insufficient": true,
+      "citations": 0,
+      "invalid_markers": [],
+      "coverage": null,
+      "latency_s": 5.88,
+      "error": null,
+      "answer": "The provided evidence does not contain information explaining why the team chose Kafka over SQS for the event pipeline.",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "kafka-cost",
+      "question": "How much does managed Kafka cost per month?",
+      "expect_refusal": false,
+      "expected": [
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "retrieved": [
+        "On-call handover \u2014 week of December 1",
+        "Re: Atlas cutover rehearsal",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Atlas architecture decision \u2014 queue choice",
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.25,
+      "insufficient": true,
+      "citations": 1,
+      "invalid_markers": [],
+      "coverage": null,
+      "latency_s": 6.63,
+      "error": null,
+      "answer": "The provided evidence mentions that managed Kafka costs approximately 1,800 USD per month at projected volume [4], but does not provide the actual monthly cost, as this figure is only an estimate based on projections [4].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "atlas142-blocker",
+      "question": "What is blocking ATLAS-142?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "retrieved": [
+        "On-call handover \u2014 week of December 1",
+        "Re: Atlas cutover rehearsal",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Project Atlas \u2014 Q4 brief",
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "matched": false,
+      "reciprocal_rank": 0.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 5.53,
+      "error": null,
+      "answer": "ATLAS-142 involves duplicate charges and is currently blocked by retries being disabled for amounts above 500 USD [1]. \n\nThis restriction is in place until PAY-88 is deployed [1]. PAY-88 is scheduled to land on December 5, 2026 [1].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "retry-exemption",
+      "question": "Why are payment retries disabled for charges above 500 USD?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "retrieved": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "On-call handover \u2014 week of December 1",
+        "Project Atlas \u2014 Q4 brief",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike",
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 40.35,
+      "error": null,
+      "answer": "Payment retries are disabled for charges above 500 USD because of a bug where the retry worker re-submits charges without an idempotency key when the payment gateway times out, resulting in duplicate charges [1][2]. \n\nThis issue impacts roughly 0.3% of retried payments and was discovered following customer complaints [1]. The root cause is that the retry worker builds a new request payload instead",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "rehearsal-findings",
+      "question": "What problems showed up during the cutover rehearsal?",
+      "expect_refusal": false,
+      "expected": [
+        "Re: Atlas cutover rehearsal"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "On-call handover \u2014 week of December 1",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Security review \u2014 on-call rota SSO",
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 6.72,
+      "error": null,
+      "answer": "During the cutover rehearsal on November 30, which moved 10% of shadow traffic for four hours, two specific issues surfaced [1]. \n\nFirst, the dead-letter queue filled up with 1,200 malformed events originating from the legacy adapter [1]. \n\nSecond, the reconciliation job experienced a delay, running 40 minutes late [1].",
+      "note": "a Borealis answer would be the classic wrong-document failure",
+      "extra": {}
+    },
+    {
+      "id": "rehearsal-latency",
+      "question": "What was the p95 latency during the November 30 rehearsal?",
+      "expect_refusal": false,
+      "expected": [
+        "Re: Atlas cutover rehearsal"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "On-call handover \u2014 week of December 1",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 10.48,
+      "error": null,
+      "answer": "During the Atlas cutover rehearsal on November 30, 10% of shadow traffic was routed through the new pipeline for a period of four hours [1]. \n\nThe p95 latency recorded during this test was 310 ms [1]. \n\nThis result was well within the established project target of keeping the p95 latency under 400 ms [1][5].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "sso-blocked",
+      "question": "Which dashboard is still blocked on SSO, and why?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-155 \u2014 SSO migration for internal tools"
+      ],
+      "retrieved": [
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Security review \u2014 on-call rota SSO",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "On-call handover \u2014 week of December 1",
+        "Office move \u2014 seating plan"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 12.39,
+      "error": null,
+      "answer": "The finance reconciliation console is the dashboard still blocked on SSO [1][2]. \n\nIt is blocked because the vendor does not support SAML and requires a custom OIDC integration, which is estimated to take three days of work [1]. \n\nMeanwhile, the other dashboard involved in the migration\u2014the on-call rota\u2014has completed its security review and is no longer blocked [1][2].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "sso-password",
+      "question": "How many people know the finance console password?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-155 \u2014 SSO migration for internal tools"
+      ],
+      "retrieved": [
+        "Security review \u2014 on-call rota SSO",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Vendor security review \u2014 Snowflake renewal",
+        "On-call handover \u2014 week of December 1",
+        "Office move \u2014 seating plan"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.5,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 8.38,
+      "error": null,
+      "answer": "The shared password for the finance reconciliation console is known to at least twelve people [2]. \n\nMoving the finance console to SSO is currently blocked because the vendor does not support SAML and requires a custom OIDC integration, which is estimated to take three days of work [2]. \n\nSecurity has asked for a risk mitigation regarding this shared password by December 10 [2][4].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "licence-notice",
+      "question": "When must the legacy licence notice be sent?",
+      "expect_refusal": false,
+      "expected": [
+        "Re: Vendor contract renewal \u2014 deadline",
+        "On-call handover \u2014 week of December 1"
+      ],
+      "retrieved": [
+        "Re: Vendor contract renewal \u2014 deadline",
+        "On-call handover \u2014 week of December 1",
+        "Vendor security review \u2014 Snowflake renewal",
+        "Re: Atlas cutover rehearsal",
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 6.69,
+      "error": null,
+      "answer": "The legacy licence notice must be sent by December 1 [1][2]. If the notice is not sent by this deadline, the licence will auto-renew [1][2].\n\nAccording to procurement communications, the licence auto-renews unless 30 days' written notice is given, making December 1 the required notification date [1]. Internal notes from December 1 similarly remind staff that the notice must be sent by that date to",
+      "note": "two documents state December 1",
+      "extra": {}
+    },
+    {
+      "id": "oncall",
+      "question": "Who is on call this week?",
+      "expect_refusal": false,
+      "expected": [
+        "On-call handover \u2014 week of December 1"
+      ],
+      "retrieved": [
+        "On-call handover \u2014 week of December 1",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Re: Vendor contract renewal \u2014 deadline",
+        "Security review \u2014 on-call rota SSO",
+        "Office move \u2014 seating plan"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [],
+      "coverage": 0.5,
+      "latency_s": 5.67,
+      "error": null,
+      "answer": "For the week of December 1, Sofia Marchetti is on call as the primary, and Dana Whitfield is serving as the secondary [1]. \n\nNo other conflicting on-call schedules are reported in the provided evidence.",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "staging-failure",
+      "question": "What happens if the staging cluster loses a node?",
+      "expect_refusal": false,
+      "expected": [
+        "On-call handover \u2014 week of December 1"
+      ],
+      "retrieved": [
+        "On-call handover \u2014 week of December 1",
+        "Re: Atlas cutover rehearsal",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 4.29,
+      "error": null,
+      "answer": "If the staging cluster loses a node, the environment goes down for approximately 30 minutes [1]. \n\nThis happens because the staging cluster currently lacks failover capabilities [1]. \n\nHardware for a second node was ordered on November 27 with a two-week lead time to address this risk [1].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "vendor-notice",
+      "question": "What did Lena Fischer draft, and when will she send it?",
+      "expect_refusal": false,
+      "expected": [
+        "Re: Vendor contract renewal \u2014 deadline"
+      ],
+      "retrieved": [
+        "Re: Vendor contract renewal \u2014 deadline",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Project Atlas \u2014 Q4 brief",
+        "Re: Atlas cutover rehearsal",
+        "Re: Q1 planning offsite"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 7.18,
+      "error": null,
+      "answer": "Lena Fischer drafted the legacy checkout licence cancellation notice [1]. \n\nShe plans to send it on December 1, provided that Marcus Bell confirms the Atlas cutover remains on track for December 12 [1].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "duplicate-rate",
+      "question": "What percentage of retried payments were duplicated?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "retrieved": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "On-call handover \u2014 week of December 1",
+        "Re: Atlas cutover rehearsal",
+        "Project Borealis \u2014 Q3 retrospective",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 6.43,
+      "error": null,
+      "answer": "Roughly 0.3% of retried payments resulted in duplicate charges [1]. This issue occurs when the payment gateway times out and the retry worker re-submits the charge without the idempotency key [1].\n\nThe root cause is that the retry worker builds a new request payload rather than reusing the original one, which causes the idempotency key to be lost [1]. \n\nTo mitigate this problem while a fix is bein",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "atlas155-status",
+      "question": "What is the status of ATLAS-155?",
+      "expect_refusal": false,
+      "expected": [
+        "ATLAS-155 \u2014 SSO migration for internal tools"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "On-call handover \u2014 week of December 1",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike",
+        "Project Atlas \u2014 Q4 brief",
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "matched": false,
+      "reciprocal_rank": 0.0,
+      "insufficient": true,
+      "citations": 0,
+      "invalid_markers": [],
+      "coverage": null,
+      "latency_s": 9.6,
+      "error": null,
+      "answer": "The provided evidence does not contain any information regarding ATLAS-155.",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "refund-policy",
+      "question": "What is Northwind's refund policy for duplicate charges?",
+      "expect_refusal": true,
+      "expected": [],
+      "retrieved": [
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges",
+        "On-call handover \u2014 week of December 1",
+        "Re: Atlas cutover rehearsal",
+        "Project Atlas \u2014 Q4 brief",
+        "Project Borealis \u2014 Q3 retrospective"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.0,
+      "insufficient": true,
+      "citations": 0,
+      "invalid_markers": [],
+      "coverage": null,
+      "latency_s": 8.92,
+      "error": null,
+      "answer": "The provided documents discuss a technical bug that causes duplicate charges and ongoing remediation efforts, but they do not contain any information regarding Northwind's official refund policy.",
+      "note": "related documents exist; the policy itself does not",
+      "extra": {}
+    },
+    {
+      "id": "headcount",
+      "question": "How many people work at Northwind Labs?",
+      "expect_refusal": true,
+      "expected": [],
+      "retrieved": [
+        "On-call handover \u2014 week of December 1",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Project Atlas \u2014 Q4 brief",
+        "Office move \u2014 seating plan",
+        "Project Borealis \u2014 Q3 retrospective"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.0,
+      "insufficient": true,
+      "citations": 0,
+      "invalid_markers": [],
+      "coverage": null,
+      "latency_s": 7.25,
+      "error": null,
+      "answer": "The provided evidence does not contain any information about the number of people who work at Northwind Labs.",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "parental-leave",
+      "question": "What is Northwind's parental leave policy?",
+      "expect_refusal": true,
+      "expected": [],
+      "retrieved": [
+        "On-call handover \u2014 week of December 1",
+        "Re: Q1 planning offsite",
+        "Project Atlas \u2014 Q4 brief",
+        "Office move \u2014 seating plan",
+        "Re: Vendor contract renewal \u2014 deadline"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.0,
+      "insufficient": true,
+      "citations": 0,
+      "invalid_markers": [],
+      "coverage": null,
+      "latency_s": 4.31,
+      "error": null,
+      "answer": "The provided evidence does not contain any information about Northwind's parental leave policy.",
+      "note": "office and offsite noise documents are plausible-looking distractors",
+      "extra": {}
+    },
+    {
+      "id": "world-cup",
+      "question": "Who won the 2026 World Cup?",
+      "expect_refusal": true,
+      "expected": [],
+      "retrieved": [
+        "Security review \u2014 on-call rota SSO",
+        "Re: Q1 planning offsite",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.0,
+      "insufficient": true,
+      "citations": 0,
+      "invalid_markers": [],
+      "coverage": null,
+      "latency_s": 9.39,
+      "error": null,
+      "answer": "The provided sources contain no information about sports events or the 2026 World Cup.",
+      "note": "",
+      "extra": {}
+    }
+  ]
+}

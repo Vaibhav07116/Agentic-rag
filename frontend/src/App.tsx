@@ -145,6 +145,7 @@ function Workspace({ session }: { session: Session }) {
                 content: event.result.answer,
                 citations: event.result.citations,
                 confidence: event.result.confidence,
+                insufficient: event.result.insufficient_evidence,
               },
             ]);
             setDocumentsRetrieved(event.result.documents_retrieved);
