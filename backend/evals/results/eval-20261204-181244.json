@@ -1,0 +1,181 @@
+{
+  "ran_at": "2026-12-04T18:12:44+00:00",
+  "mode": "live",
+  "model": "gemini/gemini-3.5-flash-lite + gemini-embedding-001",
+  "corpus_chunks": 13,
+  "summary": {
+    "mode": "live",
+    "cases": 6,
+    "answerable": 6,
+    "unanswerable": 0,
+    "passed": 6,
+    "pass_rate": 1.0,
+    "recall_at_k": 1.0,
+    "mrr": 0.8333333333333334,
+    "answered_rate": 1.0,
+    "refusal_accuracy": 0.0,
+    "invalid_markers": 0,
+    "citation_coverage": 1.0,
+    "latency_p50_s": 3.97,
+    "latency_p95_s": 13.66,
+    "errors": 0
+  },
+  "cases": [
+    {
+      "id": "cutover-date",
+      "question": "When is the Atlas cutover?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Project Atlas \u2014 Q4 brief",
+        "Re: Atlas cutover rehearsal",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike",
+        "Atlas architecture decision \u2014 queue choice",
+        "ATLAS-155 \u2014 SSO migration for internal tools"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 13.66,
+      "error": null,
+      "answer": "The full cutover for Project Atlas is on December 12, 2026 [1][2]. This date is fixed because the legacy license expires on December 31 [1].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "cutover-why",
+      "question": "Why is the December 12 cutover date fixed?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "Project Atlas \u2014 Q4 brief",
+        "Office move \u2014 seating plan",
+        "Re: Vendor contract renewal \u2014 deadline",
+        "On-call handover \u2014 week of December 1"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.5,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 3.97,
+      "error": null,
+      "answer": "The December 12 cutover date is fixed because the legacy software licence expires on December 31, and renewing it costs 240,000 USD per year [2].",
+      "note": "the licence expiry is the stated reason",
+      "extra": {}
+    },
+    {
+      "id": "sponsor",
+      "question": "Who is the executive sponsor of Project Atlas?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Project Atlas \u2014 Q4 brief",
+        "Re: Atlas cutover rehearsal",
+        "ATLAS-155 \u2014 SSO migration for internal tools",
+        "Atlas architecture decision \u2014 queue choice",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 10.38,
+      "error": null,
+      "answer": "The executive sponsor of Project Atlas is Priya Raman, VP of Engineering [1].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "latency-target",
+      "question": "What p95 latency target must Atlas stay under?",
+      "expect_refusal": false,
+      "expected": [
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "retrieved": [
+        "Re: Atlas cutover rehearsal",
+        "Project Atlas \u2014 Q4 brief",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike",
+        "Atlas architecture decision \u2014 queue choice",
+        "ATLAS-142 \u2014 Payment retry loop duplicates charges"
+      ],
+      "matched": true,
+      "reciprocal_rank": 0.5,
+      "insufficient": false,
+      "citations": 2,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 3.81,
+      "error": null,
+      "answer": "Atlas must stay under a p95 latency target of 400 ms [1][2].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "kafka-why",
+      "question": "Why did the team choose Kafka over SQS for the event pipeline?",
+      "expect_refusal": false,
+      "expected": [
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "retrieved": [
+        "Atlas architecture decision \u2014 queue choice",
+        "Re: Atlas cutover rehearsal",
+        "ATLAS-171 \u2014 Mobile SDK rewrite spike",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 3.5,
+      "error": null,
+      "answer": "The team chose Apache Kafka over AWS SQS because the reconciliation job requires replay capability, which SQS does not support since it does not retain messages after acknowledgement [1]. Additionally, the team accepted Kafka's ordering guarantees and its higher cost in exchange for these features [1].",
+      "note": "",
+      "extra": {}
+    },
+    {
+      "id": "kafka-cost",
+      "question": "How much does managed Kafka cost per month?",
+      "expect_refusal": false,
+      "expected": [
+        "Atlas architecture decision \u2014 queue choice"
+      ],
+      "retrieved": [
+        "Atlas architecture decision \u2014 queue choice",
+        "Re: Atlas cutover rehearsal",
+        "On-call handover \u2014 week of December 1",
+        "Project Borealis \u2014 Q3 retrospective",
+        "Project Atlas \u2014 Q4 brief"
+      ],
+      "matched": true,
+      "reciprocal_rank": 1.0,
+      "insufficient": false,
+      "citations": 1,
+      "invalid_markers": [],
+      "coverage": 1.0,
+      "latency_s": 11.22,
+      "error": null,
+      "answer": "Managed Kafka (Confluent Cloud) costs approximately 1,800 USD per month at projected volume [1].",
+      "note": "",
+      "extra": {}
+    }
+  ]
+}

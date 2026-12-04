@@ -54,6 +54,7 @@ class AgentState(TypedDict, total=False):
     """Graph state. `logs`/`errors` accumulate; everything else is replaced."""
 
     query: str
+    search_query: str
     subtasks: list[str]
     selected_tools: list[str]
     tool_results: dict[str, dict[str, Any]]
@@ -160,6 +161,7 @@ TOOL_REGISTRY: dict[str, Any] = {
 # The pipeline is declared once. The graph is built from it, and the streaming
 # path walks the same list, so the two cannot drift apart when a node is added.
 PIPELINE: list[tuple[str, str]] = [
+    ("load_context", "_load_context"),
     ("decompose", "_decompose"),
     ("select_tools", "_select_tools"),
     ("execute_tools", "_execute_tools"),
@@ -197,6 +199,24 @@ def is_insufficient(answer: str) -> bool:
 def strip_insufficient(answer: str) -> str:
     """Remove the control sentinel so it never reaches the user."""
     return _INSUFFICIENT_RE.sub("", answer, count=1).strip()
+
+
+_USER_LINE_RE = re.compile(r"^\s*user:\s*(.+)$", re.IGNORECASE)
+_MAX_EARLIER_CHARS = 300
+
+
+def _recent_user_questions(memory_context: str, limit: int = 3) -> str:
+    """The last `limit` user questions from a rendered memory context.
+
+    Each is capped: retrieval only needs the subject, and a pasted essay in an
+    earlier turn must not dominate the embedding query.
+    """
+    questions = [
+        match.group(1).strip()[: _MAX_EARLIER_CHARS]
+        for line in memory_context.splitlines()
+        if (match := _USER_LINE_RE.match(line))
+    ]
+    return "\n".join(questions[-limit:])
 
 
 def _sentinel_decision(buffer: str) -> tuple[str, bool] | None:
@@ -255,6 +275,7 @@ class AgenticOrchestrator:
     def _initial_state(query: str) -> AgentState:
         return {
             "query": query,
+            "search_query": query,
             "subtasks": [],
             "selected_tools": [],
             "tool_results": {},
@@ -288,6 +309,35 @@ class AgenticOrchestrator:
                 state[key] = value
 
     # ── nodes ────────────────────────────────────────────────────────
+
+    def _load_context(self, state: AgentState) -> dict[str, Any]:
+        """Load conversation memory and enrich the retrieval query.
+
+        Retrieval runs on `search_query`, not the raw text. A follow-up like
+        "how many of those are worth 4 credits?" is embedded on its own: the
+        pronoun and the program name are gone, so the store returns unrelated
+        rows and the model answers from the wrong evidence.
+
+        Earlier *user* questions are prepended (not the assistant answers:
+        those restate evidence and would dilute the query). This is a string
+        join rather than a model call on purpose — it is free, deterministic
+        and cannot fail.
+        """
+        memory_context = self.memory.get_full_context()
+        query = (state.get("query") or "").strip()
+        search_query = query
+        logs: list[str] = []
+
+        earlier = _recent_user_questions(memory_context, limit=3)
+        if query and earlier:
+            search_query = f"{earlier}\n{query}"
+            logs.append("Prepended earlier questions to the retrieval query.")
+
+        return {
+            "memory_context": memory_context,
+            "search_query": search_query,
+            "logs": logs,
+        }
 
     def _decompose(self, state: AgentState) -> dict[str, Any]:
         """Break the question into sub-questions, one per information need."""
@@ -414,7 +464,7 @@ class AgenticOrchestrator:
 
         Never raises: a broken store degrades the answer, it does not abort it.
         """
-        query = (state.get("query") or "").strip()
+        query = (state.get("search_query") or state.get("query") or "").strip()
         if not query:
             return {"document_hits": []}
 
@@ -553,7 +603,7 @@ class AgenticOrchestrator:
                 }
             )
 
-        memory_context = self.memory.get_full_context()
+        memory_context = state.get("memory_context", "")
         return {
             "context": "\n\n".join(blocks),
             "sources": sources,
@@ -586,8 +636,13 @@ class AgenticOrchestrator:
             "that is still an answer.\n"
             "5. If two sources disagree, state both positions with their markers.\n"
             "6. Prefer newer evidence when sources conflict, and say that you did.\n"
-            "7. Never use outside knowledge.\n\n"
-            "Answer in 3-6 short paragraphs. No 'Sources:' section; the system adds it."
+            "7. Never use outside knowledge.\n"
+            "8. If the user asks how many, count only the matching items in the "
+            "evidence and lead with the number. Do not estimate.\n"
+            "9. Follow an explicit format request (for example 'just the number' "
+            "or 'do not list the names'); add at most one short supporting sentence.\n\n"
+            "Answer in as many short paragraphs as the question needs (usually "
+            "1-6). No 'Sources:' section; the system adds it."
         )
         user = (
             f"QUESTION: {state.get('query', '')}\n\n"

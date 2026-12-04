@@ -44,6 +44,9 @@ company data, so no OAuth or API key is needed to try it.
 question
    │
    ▼
+load_context (conversation memory; enrich the retrieval query)
+   │
+   ▼
 decompose ──► select_tools ──► execute_tools (Gmail, Notion, Jira in parallel)
                                    │
                                    ▼
@@ -65,7 +68,7 @@ decompose ──► select_tools ──► execute_tools (Gmail, Notion, Jira in
                           finalize (persist turn + citations)
 ```
 
-Nine nodes, explicit edges, no open-ended agent loop.
+Ten nodes, explicit edges, no open-ended agent loop.
 
 | Layer | Choice | Why |
 |---|---|---|
@@ -77,6 +80,17 @@ Nine nodes, explicit edges, no open-ended agent loop.
 | Backend | FastAPI + SQLAlchemy 2 + psycopg 3 | Sync endpoints in Starlette's threadpool; SSE for streaming |
 | Frontend | React 19 + Vite + TypeScript + Tailwind 4 | Free static hosting on Vercel |
 | Auth | Supabase JWT (ES256 via JWKS) | Guest sessions are real users; one auth path for everyone |
+
+### Follow-up questions keep their subject
+
+A follow-up like *"how many of those are worth 4 credits?"* has no program name
+in it. If it were embedded on its own, the vector search would match every
+programme and the model would answer from the wrong rows. `load_context` runs
+first: it loads the thread's recent turns and prepends the last three **user**
+questions to the retrieval query. The answer prompt still receives the raw
+question, and the earlier turns travel separately as conversation context. It
+is a string join, not an extra model call, so it adds no latency and cannot
+fail.
 
 ### The graph and the stream share one definition
 

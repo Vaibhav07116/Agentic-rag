@@ -29,7 +29,7 @@ class ThreadMemory:
         user_id: uuid.UUID,
         thread_id: uuid.UUID | None = None,
         *,
-        max_message_chars: int = 400,
+        max_message_chars: int = 800,
     ):
         self.user_id = user_id
         self.thread_id = thread_id

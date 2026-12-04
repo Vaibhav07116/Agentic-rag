@@ -28,7 +28,7 @@ workspace and gets a cited answer — no setup, no OAuth, no key of their own.**
 ## ✅ Verified working (2026-12-04)
 
 ```
-pytest -q (from backend/)          → 44 passed, 10 skipped
+pytest -q (from backend/)          → 52 passed, 9 skipped
 RUN_DB_TESTS=1 pytest -q           → 54 passed (real Supabase)
 ruff check .                       → All checks passed
 npm run build (from frontend/)      → tsc clean, vite build ok
@@ -230,3 +230,12 @@ Schema changes are now migration-first (`backend/migrations/`).
   extracted characters; scanned PDFs return 422 instead of indexing nothing.
   Embeddings now batch 64 inputs per request for long documents. Verified in
   headless Chrome and against the API (happy path, scan, over-limit).
+- **2026-12-04** — follow-up context. Retrieval used to run on the raw
+  follow-up text while memory was only loaded *after* retrieval, so a question
+  like "how many of those are worth 4 credits?" matched every programme. A new
+  first node, `load_context`, loads the thread's turns and prepends the last
+  three user questions to `search_query` (capped at 300 chars each). The answer
+  prompt still gets the raw question plus the conversation context. Measured
+  with real embeddings: the 24BCE score rose 0.652 → 0.824 and the gap over
+  24BAI widened 0.037 → 0.081; the follow-up answered `4 [1].` and cited only
+  24BCE. Added `tests/test_conversation_context.py` (4 tests).
