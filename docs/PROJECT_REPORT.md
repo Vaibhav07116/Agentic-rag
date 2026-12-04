@@ -4,6 +4,10 @@
 **Repository:** https://github.com/Vaibhav07116/Agentic-rag
 **Commit:** `776604a` — working baseline, pushed
 
+> **Snapshot.** This report describes the state at that commit. For current
+> state see `PROGRESS.md` — since then the backend was restructured into a
+> package and the Supabase + pgvector data layer was added and verified.
+
 ---
 
 ## 1. What the project is

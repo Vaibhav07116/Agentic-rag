@@ -1,9 +1,11 @@
 # PROGRESS — Agentic RAG System
 
-> Handoff notes. Read this first when resuming.
+> Living handoff notes. Read this first when resuming.
+> `docs/PROJECT_REPORT.md` is a dated snapshot; this file is always current.
 
-**Last updated:** 2026-11-29
-**OpenCode session:** `ses_df28696c3ffeC3vG6s3IYYnxp9`
+**Last updated:** 2026-12-04
+**Repo:** https://github.com/Vaibhav07116/Agentic-rag
+**Session:** `ses_df28696c3ffeC3vG6s3IYYnxp9`
 
 ```bash
 opencode --session ses_df28696c3ffeC3vG6s3IYYnxp9
@@ -13,114 +15,60 @@ cd ~/agentic-rag-system && opencode --continue
 
 ---
 
-## ✅ Status: working end to end with real Gemini
+## Where this is going
 
-```
-$ .venv/bin/python main.py health
-{
-  "ok": true,
-  "provider": "gemini",
-  "configured_model": "gemini-3.8-flash",
-  "active_model": "gemini-flash-lite-latest",
-  "latency_ms": 3143,
-  "embeddings": "api (gemini-embedding-001)"
-}
+A deployable full-stack web app: React + Vite frontend, FastAPI backend,
+Supabase Postgres + pgvector, deployed free on Vercel + Render.
 
-$ .venv/bin/python main.py selftest --llm
-  [PASS] config  [PASS] evidence  [PASS] memory
-  [PASS] vector_store  [PASS] graph  [PASS] llm
-
-$ .venv/bin/python -m pytest -q        → 20 passed
-$ .venv/bin/python -m ruff check .     → All checks passed
-$ .venv/bin/python main.py selftest --llm → all PASS, 2.4s
-```
-
-### The RAG path is now closed (2026-11-29)
-
-`ingest` used to write into Chroma that no answer could ever cite. There is now
-a `retrieve_documents` node between `execute_tools` and `collect_evidence`.
-Verified live:
-
-```
-$ main.py ask "When is the alpha milestone now and why did it move?"
-The alpha milestone is now scheduled for April 15 [1]. Previously, it was
-set for March 1 [1]. ... the vendor delivered the authentication module
-three weeks late [1].
-
-Sources
-  [1] notes: /tmp/opencode/notes.md
-
-  · Retrieved 1 document chunk(s) from the vector store.
-  · Collected 4 evidence items.
-```
-
-**Bug found by the new test:** a fixed relevance threshold (0.35) silently
-dropped a *correct* match. Cause: score scales differ per embedder —
-`gemini-embedding-001` puts unrelated pairs near 0.5, the hashing fallback
-near 0.0. A single absolute cutoff cannot work for both. The filter is now
-absolute (`MIN_DOCUMENT_SCORE=0.1`) **plus** relative (must be ≥ 50% of the
-best hit, `DOCUMENT_RELATIVE_FLOOR=0.5`), which adapts to the active embedder.
+Target: **a public URL where a recruiter asks a question about a seeded demo
+workspace and gets a cited answer — no setup, no OAuth, no key of their own.**
 
 ---
 
-## ⚠️ Two incidents, both resolved
-
-### 1. Files were reverted on 2026-11-25
-
-The Nov-25 rewrites of `config.py`, `llm.py`, `rag.py` and `orchestrator.py`
-were overwritten by an older Gemma/Ollama version. `evidence.py` and
-`memory.py` survived. On 2026-11-27 the coherent set was re-applied and
-verified. Old versions are in `.backup-2026-11-27/`.
-
-**Still not done: `git init`.** Do this before the next big edit.
-
-### 2. `gemini-3.8-flash` is capacity-constrained on the free tier
-
-Real response from Google:
+## ✅ Verified working (2026-12-04)
 
 ```
-503 UNAVAILABLE
-"This model is currently experiencing high demand.
- Spikes in demand are usually temporary."
+pytest -q (from backend/)      → 20 passed
+ruff check .                   → All checks passed
+python -m app.cli health       → ok: true, gemini, embeddings 1536-dim
+python backend/scripts/init_db.py → 6 tables, pgvector 0.8.2
+python backend/scripts/verify_db.py → PGVECTOR STORE OK
 ```
 
-Not a config or billing problem — the model is simply saturated. Verified live:
+`verify_db.py` against real Supabase:
 
-| Model | Result |
-|---|---|
-| `gemini-3.8-flash` | 503 / timeout |
-| `gemini-flash-latest` | timeout |
-| `gemini-3.6-flash` | timeout |
-| `gemini-3.5-flash-lite` | OK (~1.4s) |
-| `gemini-flash-lite-latest` | OK (~1.1s) |
-
-**Fix:** `LLMClient` now has a fallback chain. Primary stays
-`gemini-3.8-flash`; on 429/503/timeout it walks
-`LLM_FALLBACK_MODELS` (default `gemini-flash-lite-latest,gemini-3.5-flash-lite`).
-
-**Second fix (2026-11-29): the fallback was too slow.** A one-shot CLI run
-started cold, waited the full request timeout on the dead primary, then fell
-back — measured **121 s** for `main.py health`. Three changes:
-
-| Change | Effect |
-|---|---|
-| `REQUEST_TIMEOUT_S` 120 → 45 | a saturated model fails fast instead of hanging |
-| Preferred model persisted to `MODEL_STATE_PATH` (`data/model_state.json`), TTL 30 min | a new process starts on the model that last worked |
-| `_model_chain` keeps the full chain behind the preferred model | a remembered fallback can never become a single point of failure |
-
-Measured after: cold run 5.8 s, warm run **1.1 s**, full `ask` 5.1 s.
+```
+embedding model : gemini-embedding-001 (api)
+upserted        : 3 chunks
+query: 'When is the alpha milestone now?'
+  0.734  Project X status: The alpha milestone moved from March 1 to April 15...
+  0.622  Project X plan: The beta rollout stays in Q4...
+  0.461  Lunch: Cafeteria menu for Tuesday...
+re-ingest did not duplicate rows; cleanup removed exactly 3.
+```
 
 ---
 
-## What this project is
-
-Agentic RAG over live data (Gmail / Notion / Jira) + short/long-term memory,
-producing answers with verified citations.
+## Repository layout
 
 ```
-query → decompose → select tools → retrieve (parallel) → collect evidence
-      → pack context → generate → verify citations → finalize
+backend/
+  app/
+    core/        config, llm, rag, evidence, memory, orchestrator, utils, devtools
+    db/          base, session, models, vector_store (pgvector)
+    api/         (empty — FastAPI routers land next)
+    connectors/  SourceItem contract + typed stubs
+    cli.py       python -m app.cli
+  tests/         20 tests, fake LLM, no network
+  scripts/       init_db.py, verify_db.py
+  pyproject.toml package metadata + ruff/pytest config
+docs/PROJECT_REPORT.md
+requirements.txt  single pinned dependency list (includes -e ./backend)
 ```
+
+Install: `.venv/bin/pip install -r requirements.txt`
+Run CLI: `.venv/bin/python -m app.cli <command>`
+Run tests: `cd backend && ../.venv/bin/python -m pytest`
 
 ---
 
@@ -128,91 +76,75 @@ query → decompose → select tools → retrieve (parallel) → collect evidenc
 
 | Decision | Choice | Why |
 |---|---|---|
-| LLM | **Free API, not local** | Local `gemma4` (8B, 9.6 GB) hangs the machine |
-| Provider | **Gemini, `gemini-3.8-flash`** | Free tier, 1M context, strong JSON + agentic work |
-| Resilience | **Fallback chain → flash-lite, remembered across runs** | 3.8-flash 503s under load; lite answers in ~1s |
-| Embeddings | **`gemini-embedding-001`**, 3072 dims | Same key, no torch, verified working |
-| Client | `openai` SDK + configurable `base_url` | One code path for every provider |
-| Thinking | `REASONING_EFFORT=low` | Gemini 3+ cannot disable thinking; tokens are billed |
-| Orchestrator | LangGraph 1.2 `StateGraph` | Explicit, inspectable, parallel fan-out |
-| Vector store | ChromaDB embedded, **cosine** | No server; collection keyed by embedding model |
-| Python | 3.12 in `.venv` | 3.14 lacks wheels for parts of the stack |
-| Grounding | No evidence → no answer | Never fall back to "general knowledge" |
-| Doc relevance | absolute floor + 50% of best hit | Score scales differ per embedder; one absolute cutoff drops correct matches |
+| LLM | Gemini `gemini-3.8-flash` + flash-lite fallback | Free tier; 3.8-flash returns 503 under load |
+| Embeddings | `gemini-embedding-001` @ **1536 dims** | 3072 cannot be indexed by pgvector (limit 2000) |
+| Database | **Supabase Postgres 17 + pgvector 0.8.2** | Auth + rows + vectors in one free service |
+| Vector store | pgvector, cosine, HNSW | Transactional with app data; no second service |
+| Backend | FastAPI + SQLAlchemy 2 + psycopg 3 | Sync endpoints, threadpool via Starlette |
+| Frontend | React + Vite + TS + Tailwind | Vercel free tier |
+| Orchestration | LangGraph `StateGraph` | Explicit flow, parallel fan-out |
+| Grounding | No evidence → no answer | Never answer from model priors |
+| Demo mode | Seeded workspace, **no OAuth required** | A recruiter must not need to connect anything |
 
-### Verified against live docs (2026-11-27)
+### Environment gotcha (already fixed)
 
-- `gemini-3.8-flash` **is** on the free tier (input and output free).
-- `text-embedding-004` is gone; current text embeddings are
-  `gemini-embedding-001` (text) / `gemini-embedding-2` (multimodal).
-- OpenAI compatibility: `https://generativelanguage.googleapis.com/v1beta/openai/`
-- Gemini 3/4 cannot disable thinking; use `reasoning_effort`.
-- Free tier: **inputs are used to improve Google's products** — privacy
-  caveat before connecting real Gmail/Notion/Jira.
-- The `client.interactions.create(...)` shape in Google's newer snippets is
-  the **native `google-genai` SDK**, not the OpenAI-compat path. We stay on
-  the compat path for portability.
+`DATABASE_URL` needed two repairs: the `[ ]` from Supabase's
+`[YOUR-PASSWORD]` placeholder had been left in, and the password contained an
+`@` that must be percent-encoded as `%40`. Both fixed; connection verified.
 
 ---
 
-## State of the code
+## Data model
 
-| File | Notes |
+| Table | Purpose |
 |---|---|
-| `config.py` | pydantic-settings; presets; `reasoning_effort`; `llm_fallback_models` |
-| `llm.py` | `LLMClient`: model fallback chain, retries, JSON extraction, chat/embed, hashing fallback |
-| `rag.py` | chunking, cosine Chroma store, idempotent upsert |
-| `evidence.py` | content-addressed evidence, recency scoring, round-robin numbering across sources |
-| `memory.py` | short-term window, long-term JSON store, atomic saves |
-| `orchestrator.py` | compiled graph, parallel tools, vector retrieval node, code-verified citations, memory in prompt |
-| `main.py` | CLI: `selftest`, `health`, `ask`, `chat`, `search`, `ingest`, `memory` |
-| `utils.py` | self-tests run in temp dirs; never touches real data |
-| `connectors/` | `SourceItem` + `Connector` protocol; gmail/notion/jira raise `NotImplementedError` |
-| `tests/` | 20 pytest tests + `FakeLLM` + `helpers.make_orchestrator` (offline, temp Chroma) |
-| `requirements.txt` | pinned |
-| `.env.example`, `.gitignore` | present |
+| `profiles` | Mirror of Supabase auth users (same UUID) |
+| `threads` | Conversations, owned by a profile |
+| `messages` | Turns; assistant turns store verified citations + confidence |
+| `facts` | Long-term memory, unique per (user, key) |
+| `chunks` | Text + `vector(1536)` + JSONB metadata; HNSW cosine index |
+| `usage_counters` | Per-user daily quota — protects the free LLM key |
 
-**Note:** the old `mcp/` package was deleted. It contained only empty files
-and would have shadowed the official `mcp` SDK on import.
-
----
-
-## Commands
-
-```bash
-cd ~/agentic-rag-system
-
-.venv/bin/python main.py health                 # provider + model + embeddings
-.venv/bin/python main.py ask "question" --logs   # one-shot
-.venv/bin/python main.py chat                    # interactive, memory persists
-.venv/bin/python main.py search "query"          # inspect vector retrieval
-.venv/bin/python main.py ingest notes.md         # add a file to the vector store
-.venv/bin/python main.py memory list             # long-term facts
-.venv/bin/python main.py selftest --llm          # full component check
-
-.venv/bin/python -m pytest -q
-.venv/bin/python -m ruff check . --exclude .venv,.backup-2026-11-27
-```
+`chunks.user_id IS NULL` means "shared demo workspace". Private rows are
+filtered inside `PgVectorStore._scope`, the single isolation boundary.
 
 ---
 
 ## Next steps
 
-1. **`git init && git commit`** — the single highest-value action right now.
-2. Real connectors, in this order (official remote MCP servers exist for all
-   three; each replaces one `TOOL_REGISTRY` mock behind the same shape):
-   Notion → Jira → Gmail.
-3. Clarification gate (`interrupt()`) when the query is ambiguous.
-4. Golden-set eval harness (questions with known answer sources).
+1. **FastAPI app** (`app/main.py` + `app/api/`):
+   - `GET /health` (db + llm + vector counts)
+   - `POST /api/ask` — SSE streaming of the graph's answer
+   - `GET/POST /api/threads`, `GET /api/threads/{id}/messages`
+   - `GET/POST/DELETE /api/memory` (facts)
+   - Supabase JWT verification (JWKS) + `profiles` upsert on first login
+   - quota check against `usage_counters` before any LLM call
+2. **Demo seed script** — fictional company workspace, ~20 chunks, idempotent.
+3. **React frontend** — chat, inline citations, sources panel, memory viewer.
+4. **Deploy** — Render (Docker), Vercel, keep-alive cron, README with screenshots.
+5. **Alembic** — capture the schema once it stops moving.
+6. **Real connectors** — Notion first (official MCP server), then Jira, Gmail.
 
 ---
 
-## Design debt (deliberate)
+## Known constraints
 
-- `TOOL_REGISTRY` holds mocks; connectors are typed stubs.
-- No clarification gate yet.
-- No LangGraph checkpointer; conversation state lives in `MemoryManager`.
-- No eval harness.
-- Live tool results are not persisted into the vector store, so they are only
-  searchable within the turn that fetched them.
-- The phase-1 architecture doc exists only in chat, not in `docs/`.
+- Render free sleeps after 15 min (~40 s cold start); Supabase pauses after 7
+  days idle. One keep-alive cron must ship with the deployment.
+- Free Gemini tier uses inputs to improve Google's products → needs a visible
+  disclosure before any real connector.
+- `gemini-3.8-flash` 503s frequently; the fallback chain and the persisted
+  model preference (30 min TTL) are load-bearing, not cosmetic.
+- ChromaDB is still present as the offline store; remove it once pgvector
+  covers the tests.
+
+---
+
+## History
+
+- **2026-11-27** — rewrote the broken original; graph verified offline.
+- **2026-11-29** — document retrieval wired into the answer path; relevance
+  floor made scale-aware; model fallback latency 121 s → 1.1 s.
+- **2026-11-30** — first commit pushed to GitHub.
+- **2026-12-04** — backend package restructure; Supabase + pgvector data layer
+  verified end to end.
