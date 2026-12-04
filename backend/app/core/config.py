@@ -63,6 +63,14 @@ class Settings(BaseSettings):
             "free LLM quota, so an uncapped endpoint would be drained by bots."
         ),
     )
+    demo_ip_daily_limit: int = Field(
+        default=60,
+        ge=1,
+        description=(
+            "Questions allowed per network address per day, across all guest "
+            "sessions. A secondary ceiling against scripted anonymous sign-ups."
+        ),
+    )
 
     # ── LLM provider (free-tier API, OpenAI-compatible) ──────────────
     llm_preset: Literal["gemini", "groq", "openrouter", "ollama", "custom"] = Field(
@@ -110,17 +118,29 @@ class Settings(BaseSettings):
         ),
     )
     request_timeout_s: float = Field(
-        default=45.0,
+        default=20.0,
         gt=0,
         description=(
-            "Per-request timeout for LLM calls. Kept well under two minutes: "
-            "a saturated free-tier model times out rather than answering."
+            "Read timeout for LLM calls. With streaming this applies between "
+            "chunks, so it bounds 'how long may the model stall', not the length "
+            "of a healthy answer. 45s was long enough to make a hung primary "
+            "model feel like a broken demo."
         ),
     )
     model_preference_ttl_s: float = Field(
         default=1800.0,
         gt=0,
         description="How long a working fallback model is preferred before the primary is retried.",
+    )
+    first_token_timeout_s: float = Field(
+        default=12.0,
+        gt=0,
+        description=(
+            "How long the first model in the chain may stall before the next is "
+            "tried. Streaming only, and only on the first attempt: a healthy "
+            "model emits its first token in a few seconds, while a saturated "
+            "one can hang until the read timeout. Bounds the worst-case wait."
+        ),
     )
     model_state_path: str = Field(
         default="./data/model_state.json",

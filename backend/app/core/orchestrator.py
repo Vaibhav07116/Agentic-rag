@@ -32,7 +32,9 @@ import logging
 import operator
 import re
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from itertools import pairwise
 from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -154,6 +156,30 @@ TOOL_REGISTRY: dict[str, Any] = {
 
 # ── Orchestrator ─────────────────────────────────────────────────────
 
+# The pipeline is declared once. The graph is built from it, and the streaming
+# path walks the same list, so the two cannot drift apart when a node is added.
+PIPELINE: list[tuple[str, str]] = [
+    ("decompose", "_decompose"),
+    ("select_tools", "_select_tools"),
+    ("execute_tools", "_execute_tools"),
+    ("retrieve_documents", "_retrieve_documents"),
+    ("collect_evidence", "_collect_evidence"),
+    ("build_context", "_build_context"),
+    ("generate_answer", "_generate_answer"),
+    ("verify", "_verify"),
+    ("finalize", "_finalize"),
+]
+
+# Streaming stops here, then generates token by token, then runs verify+finalize.
+STREAM_STAGE = "build_context"
+
+NO_EVIDENCE_ANSWER = (
+    "I could not find any evidence for this question in the connected "
+    "sources. I will not answer from general knowledge, because that "
+    "could not be verified."
+)
+
+
 class AgenticOrchestrator:
     def __init__(
         self,
@@ -178,28 +204,50 @@ class AgenticOrchestrator:
     def _build_graph(self):
         graph = StateGraph(AgentState)
 
-        graph.add_node("decompose", self._decompose)
-        graph.add_node("select_tools", self._select_tools)
-        graph.add_node("execute_tools", self._execute_tools)
-        graph.add_node("retrieve_documents", self._retrieve_documents)
-        graph.add_node("collect_evidence", self._collect_evidence)
-        graph.add_node("build_context", self._build_context)
-        graph.add_node("generate_answer", self._generate_answer)
-        graph.add_node("verify", self._verify)
-        graph.add_node("finalize", self._finalize)
+        for name, method in PIPELINE:
+            graph.add_node(name, getattr(self, method))
 
-        graph.add_edge(START, "decompose")
-        graph.add_edge("decompose", "select_tools")
-        graph.add_edge("select_tools", "execute_tools")
-        graph.add_edge("execute_tools", "retrieve_documents")
-        graph.add_edge("retrieve_documents", "collect_evidence")
-        graph.add_edge("collect_evidence", "build_context")
-        graph.add_edge("build_context", "generate_answer")
-        graph.add_edge("generate_answer", "verify")
-        graph.add_edge("verify", "finalize")
-        graph.add_edge("finalize", END)
+        graph.add_edge(START, PIPELINE[0][0])
+        for (current, _), (following, _) in pairwise(PIPELINE):
+            graph.add_edge(current, following)
+        graph.add_edge(PIPELINE[-1][0], END)
 
         return graph.compile()
+
+    @staticmethod
+    def _initial_state(query: str) -> AgentState:
+        return {
+            "query": query,
+            "subtasks": [],
+            "selected_tools": [],
+            "tool_results": {},
+            "document_hits": [],
+            "evidence": [],
+            "context": "",
+            "sources": [],
+            "memory_context": "",
+            "answer": "",
+            "citations": [],
+            "invalid_citations": [],
+            "confidence": 0.0,
+            "report": {},
+            "logs": [],
+            "errors": [],
+        }
+
+    @staticmethod
+    def _merge(state: dict[str, Any], update: dict[str, Any]) -> None:
+        """Apply a node's partial update with the same semantics as the graph.
+
+        LangGraph appends to `logs`/`errors` (they are `Annotated[..., operator.add]`)
+        and replaces every other key. The streaming path runs the nodes directly,
+        so it has to reproduce that rule explicitly.
+        """
+        for key, value in update.items():
+            if key in ("logs", "errors"):
+                state[key] = [*state.get(key, []), *value]
+            else:
+                state[key] = value
 
     # ── nodes ────────────────────────────────────────────────────────
 
@@ -465,24 +513,17 @@ class AgenticOrchestrator:
             "logs": [f"Packed {len(sources)} evidence blocks ({used} chars)."],
         }
 
-    def _generate_answer(self, state: AgentState) -> dict[str, Any]:
-        """Write the answer, citing only the numbered evidence blocks."""
-        query = state.get("query", "")
+    def _generation_messages(self, state: AgentState) -> list[dict[str, str]] | None:
+        """Build the grounded-answer prompt, or None when there is no evidence.
+
+        Returning None is the refusal path: without evidence there is nothing
+        the model is allowed to say.
+        """
         context = state.get("context", "")
-        memory_context = state.get("memory_context", "")
-
         if not context.strip():
-            return {
-                "answer": (
-                    "I could not find any evidence for this question in the connected "
-                    "sources. I will not answer from general knowledge, because that "
-                    "could not be verified."
-                ),
-                "citations": [],
-                "confidence": 0.0,
-                "logs": ["No evidence available; skipped generation."],
-            }
+            return None
 
+        memory_context = state.get("memory_context", "")
         system = (
             "You are a project analyst answering from retrieved evidence.\n\n"
             "RULES:\n"
@@ -495,17 +536,29 @@ class AgenticOrchestrator:
             "Answer in 3-6 short paragraphs. No 'Sources:' section; the system adds it."
         )
         user = (
-            f"QUESTION: {query}\n\n"
+            f"QUESTION: {state.get('query', '')}\n\n"
             f"EVIDENCE:\n{context}\n\n"
             + (f"CONVERSATION CONTEXT:\n{memory_context}\n\n" if memory_context else "")
             + "ANSWER:"
         )
+        return [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ]
+
+    def _generate_answer(self, state: AgentState) -> dict[str, Any]:
+        """Write the answer, citing only the numbered evidence blocks."""
+        messages = self._generation_messages(state)
+        if messages is None:
+            return {
+                "answer": NO_EVIDENCE_ANSWER,
+                "citations": [],
+                "confidence": 0.0,
+                "logs": ["No evidence available; skipped generation."],
+            }
 
         try:
-            answer = self.llm.chat(
-                [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                temperature=0.1,
-            )
+            answer = self.llm.chat(messages, temperature=0.1)
             return {"answer": answer, "logs": ["Answer generated."]}
         except LLMError as exc:
             return {
@@ -579,29 +632,73 @@ class AgenticOrchestrator:
 
     def invoke(self, query: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
         """Run the graph and return a flat, JSON-friendly result."""
-        initial: AgentState = {
-            "query": query,
-            "subtasks": [],
-            "selected_tools": [],
-            "tool_results": {},
-            "document_hits": [],
-            "evidence": [],
-            "context": "",
-            "sources": [],
-            "memory_context": "",
-            "answer": "",
-            "citations": [],
-            "invalid_citations": [],
-            "confidence": 0.0,
-            "report": {},
-            "logs": [],
-            "errors": [],
+        final = self.graph.invoke(self._initial_state(query), config=config or {})
+        return self._result(final)
+
+    def prepare(self, query: str) -> dict[str, Any]:
+        """Run the retrieval half of the pipeline, stopping before generation.
+
+        The streaming endpoint uses this so sources can be displayed while the
+        answer is still being written. It walks the same `PIPELINE` the graph is
+        built from, so the two paths cannot diverge.
+        """
+        state: dict[str, Any] = dict(self._initial_state(query))
+        for name, method in PIPELINE:
+            self._merge(state, getattr(self, method)(state))
+            if name == STREAM_STAGE:
+                break
+        return state
+
+    def stream(self, query: str) -> Iterator[dict[str, Any]]:
+        """Yield SSE-friendly events: sources, then answer tokens, then the result.
+
+        The order matters to the UI: sources arrive first, so the client can
+        render the evidence panel before the first token is generated.
+        """
+        state: dict[str, Any] = self.prepare(query)
+        yield {
+            "type": "sources",
+            "sources": state.get("sources", []),
+            "subtasks": state.get("subtasks", []),
+            "selected_tools": state.get("selected_tools", []),
+            "documents_retrieved": len(state.get("document_hits", [])),
         }
 
-        final = self.graph.invoke(initial, config=config or {})
+        messages = self._generation_messages(state)
+        parts: list[str] = []
 
+        if messages is None:
+            parts.append(NO_EVIDENCE_ANSWER)
+            yield {"type": "token", "text": NO_EVIDENCE_ANSWER}
+            state["logs"] = [*state.get("logs", []), "No evidence available; skipped generation."]
+        else:
+            try:
+                for token in self.llm.chat_stream(messages, temperature=0.1):
+                    parts.append(token)
+                    yield {"type": "token", "text": token}
+                state["logs"] = [*state.get("logs", []), "Answer generated."]
+            except LLMError as exc:
+                # If nothing was emitted yet, the client still gets a message
+                # instead of an empty bubble. A partial answer is left intact.
+                if not parts:
+                    parts.append(
+                        "I retrieved evidence but could not generate an answer. "
+                        "The model provider returned an error."
+                    )
+                    yield {"type": "token", "text": parts[0]}
+                state["errors"] = [*state.get("errors", []), f"Generation failed: {exc}"]
+
+        state["answer"] = "".join(parts)
+        self._merge(state, self._verify(state))
+        self._merge(state, self._finalize(state))
+
+        yield {"type": "done", "result": self._result(state)}
+
+    @staticmethod
+    def _result(final: dict[str, Any]) -> dict[str, Any]:
+        """Flatten graph state into the shape the API and CLI both return."""
         return {
-            "query": query,
+            "query": final.get("query", ""),
             "answer": final.get("answer", ""),
             "citations": final.get("citations", []),
             "sources": final.get("sources", []),

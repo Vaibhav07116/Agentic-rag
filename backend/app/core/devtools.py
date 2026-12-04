@@ -42,6 +42,13 @@ class FakeLLM:
         self.calls.append("chat")
         return self.answer
 
+    def chat_stream(self, messages: list[dict[str, str]], **kwargs: Any):
+        """Stream the canned answer in small pieces, like a real provider."""
+        self.calls.append("chat_stream")
+        words = self.answer.split(" ")
+        for index, word in enumerate(words):
+            yield word if index == 0 else " " + word
+
     def embed(self, texts) -> list[list[float]]:
         self.calls.append("embed")
         return self.embedder.embed(list(texts))

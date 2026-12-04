@@ -224,3 +224,36 @@ def test_graph_refuses_to_answer_without_evidence(tmp_path, monkeypatch):
     result = orchestrator.invoke("Summarize an unknown project")
     assert "could not find any evidence" in result["answer"].lower()
     assert result["citations"] == []
+
+
+def test_streaming_matches_invoke_and_verifies_citations(tmp_path):
+    """The SSE path must produce the same verified answer as the graph.
+
+    Streaming runs the nodes directly instead of through LangGraph, so this is
+    the test that catches the two paths drifting apart.
+    """
+    orchestrator, _ = make_orchestrator(
+        tmp_path,
+        documents=[
+            ("The alpha milestone moved to April 15 after a vendor delay.", {"source": "notes"}),
+        ],
+    )
+
+    events = list(orchestrator.stream("When is the alpha milestone now?"))
+    kinds = [event["type"] for event in events]
+
+    assert kinds[0] == "sources", "sources must arrive before any token"
+    assert kinds[-1] == "done"
+    assert kinds.count("done") == 1
+
+    streamed = "".join(event["text"] for event in events if event["type"] == "token")
+    result = events[-1]["result"]
+
+    # Tokens are the raw draft. The closing event carries the verified
+    # answer, and the client swaps it in when the stream ends.
+    assert "[99]" in streamed, "fixture should exercise an invented marker"
+    assert "[99]" not in result["answer"], "invented marker survived verification"
+    assert "[unverified]" in result["answer"]
+    assert result["answer"].startswith(streamed.split("[99]")[0])
+    assert result["citations"], "no citation was verified"
+    assert result["confidence"] > 0

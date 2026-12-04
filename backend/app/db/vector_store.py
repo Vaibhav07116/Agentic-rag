@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.rag import Document
 from app.db.models import EMBEDDING_DIM, Chunk
-from app.db.session import get_session_factory
+from app.db.session import get_session_factory, read_session
 
 log = logging.getLogger(__name__)
 
@@ -89,6 +89,12 @@ class PgVectorStore:
             raise
         finally:
             session.close()
+
+    @contextmanager
+    def _read(self) -> Iterator[Session]:
+        """Reads run in autocommit: one round trip, no BEGIN/COMMIT overhead."""
+        with read_session() as session:
+            yield session
 
     def _scope(self, statement):
         """Restrict to rows this instance is allowed to see.
@@ -164,20 +170,23 @@ class PgVectorStore:
         vector = _fit(self.embed([query])[0])
         distance = Chunk.embedding.cosine_distance(vector).label("distance")
 
-        statement = self._scope(select(Chunk, distance))
+        # Explicit columns, not the ORM entity: a Core connection does not apply
+        # ORM result processing, and `select(Chunk, ...)` would expand to every
+        # column instead of returning one object.
+        statement = self._scope(select(Chunk.id, Chunk.content, Chunk.meta, distance))
         for key, value in (where or {}).items():
             statement = statement.where(Chunk.meta[key].astext == str(value))
         statement = statement.order_by(distance).limit(k)
 
-        with self._session() as session:
+        with self._read() as session:
             rows = session.execute(statement).all()
 
         hits: list[tuple[Document, float]] = []
-        for chunk, dist in rows:
+        for chunk_id, content, meta, dist in rows:
             similarity = max(0.0, min(1.0, 1.0 - float(dist)))
             hits.append(
                 (
-                    Document(content=chunk.content, metadata=dict(chunk.meta or {}), id=chunk.id),
+                    Document(content=content, metadata=dict(meta or {}), id=chunk_id),
                     similarity,
                 )
             )
@@ -185,7 +194,7 @@ class PgVectorStore:
 
     def count(self) -> int:
         statement = self._scope(select(func.count()).select_from(Chunk))
-        with self._session() as session:
+        with self._read() as session:
             return int(session.execute(statement).scalar_one())
 
     def reset(self) -> None:

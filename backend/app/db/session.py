@@ -71,6 +71,24 @@ def session_scope() -> Iterator[Session]:
         session.close()
 
 
+@contextmanager
+def read_session() -> Iterator[Session]:
+    """A session whose connection never opens a transaction.
+
+    Every read used to cost three round trips (BEGIN, SELECT, COMMIT). Against
+    a remote Postgres that is the dominant cost of a request. AUTOCOMMIT
+    collapses them into one, which is simply correct: a SELECT has nothing to
+    commit. A Session (rather than a bare Connection) is used so ORM entities
+    come back as objects, not as their first column.
+    """
+    with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        session = Session(bind=connection, expire_on_commit=False, autoflush=False)
+        try:
+            yield session
+        finally:
+            session.close()
+
+
 def get_db() -> Iterator[Session]:
     """FastAPI dependency. One session per request, closed afterwards."""
     session = get_session_factory()()

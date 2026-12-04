@@ -32,7 +32,7 @@ import math
 import os
 import re
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from typing import Any
 
 from openai import APIConnectionError, APIError, APIStatusError, OpenAI, RateLimitError
@@ -365,6 +365,81 @@ class LLMClient:
             f"All models failed after {self.settings.max_retries + 1} attempt(s) "
             f"[{tried}]: {last_error}"
         )
+
+    def chat_stream(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Iterator[str]:
+        """Stream an answer token by token.
+
+        Fallback across models only happens *before* the first token: once text
+        has been sent to the client, switching models would splice two different
+        answers together. A mid-stream failure is therefore raised, not retried.
+        """
+        base_payload: dict[str, Any] = {
+            "messages": messages,
+            "temperature": self.settings.temperature if temperature is None else temperature,
+            "max_tokens": self.settings.max_tokens if max_tokens is None else max_tokens,
+            "stream": True,
+        }
+        base_payload.update(self._thinking_params())
+
+        last_error: Exception | None = None
+
+        chain = self._model_chain()
+        for attempt in range(self.settings.max_retries + 1):
+            for index, model in enumerate(chain):
+                started = False
+                try:
+                    # Only the very first attempt is time-boxed aggressively:
+                    # after that, a slow answer is preferable to another retry.
+                    timeout = (
+                        self.settings.first_token_timeout_s
+                        if attempt == 0 and index == 0
+                        else self.settings.request_timeout_s
+                    )
+                    stream = self._client.chat.completions.create(
+                        model=model, timeout=timeout, **base_payload
+                    )
+                    for chunk in stream:
+                        if not chunk.choices:
+                            continue
+                        delta = chunk.choices[0].delta.content
+                        if delta:
+                            started = True
+                            yield delta
+
+                    if not started:
+                        raise LLMError(f"{model} streamed no content")
+                    self._remember_model(model)
+                    return
+                except (RateLimitError, APIConnectionError) as exc:
+                    if started:
+                        raise LLMError(f"Stream from {model} broke mid-answer: {exc}") from exc
+                    last_error = exc
+                except APIStatusError as exc:
+                    if started:
+                        raise LLMError(f"Stream from {model} broke mid-answer: {exc}") from exc
+                    if exc.status_code < 500:
+                        raise LLMError(
+                            f"{type(exc).__name__} (HTTP {exc.status_code}) "
+                            f"from {self.base_url} for model {model}: {exc.message}"
+                        ) from exc
+                    last_error = exc
+                except APIError as exc:
+                    if started:
+                        raise LLMError(f"Stream from {model} broke mid-answer: {exc}") from exc
+                    last_error = exc
+
+                log.warning("Streaming model %s failed (%s); trying next", model, last_error)
+
+            if attempt < self.settings.max_retries:
+                time.sleep(2**attempt)
+
+        raise LLMError(f"All models failed to start a stream: {last_error}")
 
     def generate(self, prompt: str, *, system: str | None = None, **kwargs: Any) -> str:
         """Single-turn convenience wrapper around `chat`."""
