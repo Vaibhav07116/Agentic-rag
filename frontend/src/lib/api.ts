@@ -1,6 +1,7 @@
 import { supabase } from "./supabase";
 import type {
   AskResult,
+  DocumentSummary,
   Fact,
   Health,
   Message,
@@ -85,6 +86,25 @@ export const addFact = (key: string, value: string) =>
 
 export const deleteFact = (key: string) =>
   request<void>(`/api/memory/${encodeURIComponent(key)}`, { method: "DELETE" });
+
+// ── documents ────────────────────────────────────────────────────────
+
+export const listDocuments = () =>
+  request<{ documents: DocumentSummary[] }>("/api/documents").then(
+    (body) => body.documents,
+  );
+
+export const addDocument = (title: string, content: string) =>
+  request<{ doc_id: string; title: string; chunks: number; total_chunks: number }>(
+    "/api/documents",
+    {
+      method: "POST",
+      body: JSON.stringify({ title, content, source: "upload" }),
+    },
+  );
+
+export const deleteDocument = (id: string) =>
+  request<void>(`/api/documents/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 // ── health ───────────────────────────────────────────────────────────
 

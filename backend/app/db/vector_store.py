@@ -262,3 +262,17 @@ class PgVectorStore:
         with self._session() as session:
             result = session.execute(statement)
             return int(result.rowcount or 0)
+
+    def delete_document(self, doc_id: str) -> int:
+        """Delete every chunk of one upload, scoped to this store's user.
+
+        `include_demo=False` on the caller's store is what prevents a user from
+        deleting a shared demo document: `_scope` filters to their own rows
+        before the doc_id predicate runs.
+        """
+        if not doc_id:
+            return 0
+        statement = self._scope(delete(Chunk)).where(Chunk.meta["doc_id"].astext == doc_id)
+        with self._session() as session:
+            result = session.execute(statement)
+            return int(result.rowcount or 0)

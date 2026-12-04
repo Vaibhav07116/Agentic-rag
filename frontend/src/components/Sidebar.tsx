@@ -10,6 +10,7 @@ interface Props {
   onNew: () => void;
   onDelete: (id: string) => void;
   onOpenMemory: () => void;
+  onOpenDocuments: () => void;
   onSignOut: () => void;
 }
 
@@ -23,6 +24,7 @@ export default function Sidebar({
   onNew,
   onDelete,
   onOpenMemory,
+  onOpenDocuments,
   onSignOut,
 }: Props) {
   return (
@@ -94,6 +96,12 @@ export default function Sidebar({
       </div>
 
       <div className="border-t border-white/10 p-3">
+        <button
+          onClick={onOpenDocuments}
+          className="w-full rounded-lg px-2 py-2 text-left text-sm text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+        >
+          Documents
+        </button>
         <button
           onClick={onOpenMemory}
           className="w-full rounded-lg px-2 py-2 text-left text-sm text-slate-400 transition hover:bg-white/5 hover:text-slate-200"

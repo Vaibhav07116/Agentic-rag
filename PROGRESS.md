@@ -43,6 +43,11 @@ and the HNSW index. Verified three ways on throwaway databases: a fresh DB
 migrates from empty, a legacy `create_all` DB is stamped then checks clean, and
 the live Supabase schema reports `No new upgrade operations detected`.
 
+Document upload is now a UI flow, verified in headless Chrome: add a `.txt`/paste
+document → listed with its chunk count → ask about it → the answer cites
+`UPLOAD / Zebra release plan` → delete removes it (second delete returns 404).
+API-level test also confirmed 13 demo documents stay shared and non-deletable.
+
 End-to-end, with real auth and the real model:
 
 ```
@@ -91,7 +96,7 @@ frontend/
   src/
     App.tsx           session gate + workspace layout + ask() stream handling
     components/       AuthGate, Sidebar, Chat, CitationText, SourcesPanel,
-                      MemoryPanel, Composer
+                      MemoryPanel, DocumentsPanel, Composer
     lib/              api.ts (SSE over fetch), supabase.ts, types.ts
   vite.config.ts, tsconfig.json, package.json
 docs/            PROJECT_REPORT.md + ui-empty.png, ui-answer.png
@@ -208,3 +213,8 @@ Schema changes are now migration-first (`backend/migrations/`).
   `init_db.py` is now a thin wrapper that upgrades a fresh DB, stamps a legacy
   `create_all` DB and no-ops when current. Verified on throwaway databases and
   `alembic check` reports no drift against the live Supabase schema.
+- **2026-12-04** — document library: uploads now carry a `doc_id`, the sidebar
+  has a Documents panel (paste text or pick `.txt`/`.md`), and
+  `DELETE /api/documents/{doc_id}` removes one upload. Demo documents are
+  listed as shared and cannot be deleted. Verified end to end in headless
+  Chrome (upload → cited answer → delete, zero runtime errors).

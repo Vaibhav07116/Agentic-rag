@@ -45,6 +45,16 @@ export interface Fact {
   updated_at: string | null;
 }
 
+export interface DocumentSummary {
+  /** Null for the shared demo workspace, which cannot be deleted. */
+  id: string | null;
+  title: string;
+  source: string;
+  chunks: number;
+  added_at: string | null;
+  shared: boolean;
+}
+
 export interface AskResult {
   answer: string;
   citations: Citation[];

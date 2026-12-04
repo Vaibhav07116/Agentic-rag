@@ -284,28 +284,36 @@ def document_summaries(user_id: uuid.UUID) -> list[dict]:
     """Group chunks into the documents they came from.
 
     The chunk table is the only source of truth, so there is no separate
-    documents table to drift out of sync on re-ingest.
+    documents table to drift out of sync on re-ingest. `doc_id` is written at
+    upload time; older rows (the demo workspace) have no id and are therefore
+    listed as shared and non-deletable.
     """
+    doc_id = func.coalesce(Chunk.meta["doc_id"].astext, "")
     title = func.coalesce(Chunk.meta["title"].astext, "(untitled)")
     source = func.coalesce(Chunk.meta["source"].astext, "unknown")
+    shared = Chunk.user_id.is_(None)
     statement = (
         select(
+            doc_id.label("doc_id"),
             title.label("title"),
             source.label("source"),
             func.count().label("chunks"),
             func.max(Chunk.created_at).label("added_at"),
+            shared.label("shared"),
         )
         .where((Chunk.user_id == user_id) | Chunk.user_id.is_(None))
-        .group_by(title, source)
+        .group_by(doc_id, title, source, Chunk.user_id)
         .order_by(func.max(Chunk.created_at).desc())
     )
     with read_session() as session:
         return [
             {
+                "id": row.doc_id or None,
                 "title": row.title,
                 "source": row.source,
                 "chunks": int(row.chunks),
                 "added_at": row.added_at.isoformat() if row.added_at else None,
+                "shared": bool(row.shared),
             }
             for row in session.execute(statement)
         ]

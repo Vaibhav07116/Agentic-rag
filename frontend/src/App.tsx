@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import AuthGate from "./components/AuthGate";
 import Chat, { type StreamingState } from "./components/Chat";
 import Composer from "./components/Composer";
+import DocumentsPanel from "./components/DocumentsPanel";
 import MemoryPanel from "./components/MemoryPanel";
 import Sidebar from "./components/Sidebar";
 import SourcesPanel from "./components/SourcesPanel";
@@ -60,6 +61,7 @@ function Workspace({ session }: { session: Session }) {
   const [error, setError] = useState<string | null>(null);
   const [activeMarker, setActiveMarker] = useState<number | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [documentsOpen, setDocumentsOpen] = useState(false);
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
   const [documentsRetrieved, setDocumentsRetrieved] = useState<number | null>(null);
 
@@ -188,6 +190,7 @@ function Workspace({ session }: { session: Session }) {
         onNew={newThread}
         onDelete={(id) => void removeThread(id)}
         onOpenMemory={() => setMemoryOpen(true)}
+        onOpenDocuments={() => setDocumentsOpen(true)}
         onSignOut={() => void supabase.auth.signOut()}
       />
 
@@ -208,6 +211,12 @@ function Workspace({ session }: { session: Session }) {
             className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-white/5 hover:text-slate-200 md:hidden"
           >
             Memory
+          </button>
+          <button
+            onClick={() => setDocumentsOpen(true)}
+            className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-white/5 hover:text-slate-200 md:hidden"
+          >
+            Docs
           </button>
           <span className="hidden text-[11px] text-slate-600 md:block">
             every claim is cited
@@ -235,6 +244,7 @@ function Workspace({ session }: { session: Session }) {
       />
 
       <MemoryPanel open={memoryOpen} onClose={() => setMemoryOpen(false)} />
+      <DocumentsPanel open={documentsOpen} onClose={() => setDocumentsOpen(false)} />
     </div>
   );
 }
