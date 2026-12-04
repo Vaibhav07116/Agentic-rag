@@ -35,7 +35,13 @@ npm run build (from frontend/)      → tsc clean, vite build ok
 docker build + docker run          → /health ok:true, DB 17.12, /api/ask 401 without token
 python -m app.cli health            → ok: true, gemini, embeddings 1536-dim
 python -m evals                    → 22/22, recall 1.00, MRR 0.94, refusal 1.00
+alembic upgrade/stamp/check        → verified on fresh + legacy + current databases
 ```
+
+Alembic baseline `62da29fabc11` captures all six tables, `messages.insufficient`
+and the HNSW index. Verified three ways on throwaway databases: a fresh DB
+migrates from empty, a legacy `create_all` DB is stamped then checks clean, and
+the live Supabase schema reports `No new upgrade operations detected`.
 
 End-to-end, with real auth and the real model:
 
@@ -160,8 +166,8 @@ recruiter can open). The eval harness is built and passing.
    Anonymous sign-ins). Without it the landing page's main button errors.
 6. After both are live: repeat the headless-Chrome check against production.
 
-Then, in value order: Alembic capture, real connectors (Notion → Jira → Gmail),
-remove ChromaDB.
+Then, in value order: real connectors (Notion → Jira → Gmail), remove ChromaDB.
+Schema changes are now migration-first (`backend/migrations/`).
 
 ---
 
@@ -197,3 +203,8 @@ remove ChromaDB.
   source round-robin ordering. Also fixed a reseed that could empty the
   workspace, and batched vector writes after the pooler dropped a 420 KB
   INSERT.
+- **2026-12-04** — Alembic baseline captured (`62da29fabc11`): all six tables,
+  `messages.insufficient`, the HNSW index and the `vector` extension.
+  `init_db.py` is now a thin wrapper that upgrades a fresh DB, stamps a legacy
+  `create_all` DB and no-ops when current. Verified on throwaway databases and
+  `alembic check` reports no drift against the live Supabase schema.

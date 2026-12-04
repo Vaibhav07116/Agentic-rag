@@ -127,8 +127,23 @@ cp .env.example .env          # fill in the values below
 ### Database and demo data
 
 ```bash
-.venv/bin/python backend/scripts/init_db.py     # extension + 6 tables
+.venv/bin/python backend/scripts/init_db.py     # create or migrate the schema
 .venv/bin/python backend/scripts/seed_demo.py   # 13 fictional documents
+```
+
+`init_db.py` is a thin wrapper around Alembic. An empty database gets
+`alembic upgrade head`; a database created before migrations existed is stamped
+at the baseline revision and then upgraded; a current database is a no-op. The
+schema lives in `backend/migrations/versions/`, so there is only one source of
+DDL truth.
+
+To change the schema, edit `app/db/models.py` and generate a revision:
+
+```bash
+cd backend
+../.venv/bin/alembic revision --autogenerate -m "add x"
+../.venv/bin/alembic upgrade head
+../.venv/bin/alembic check          # fails if the DB has drifted from the models
 ```
 
 ### Run
@@ -292,6 +307,7 @@ backend/
     demo_data.py the fictional Northwind Labs workspace (13 documents)
     main.py      FastAPI app
   evals/         golden set, scoring, runner (python -m evals)
+  migrations/    Alembic environment + schema revisions
   tests/         offline suite + DB integration suite
   scripts/       init_db, seed_demo, verify_db
 frontend/

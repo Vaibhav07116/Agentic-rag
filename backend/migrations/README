@@ -1,0 +1,38 @@
+# Migrations
+
+Alembic owns the schema. `backend/scripts/init_db.py` is a thin wrapper around
+it, so there is one source of DDL truth.
+
+Run everything from `backend/`:
+
+```bash
+../.venv/bin/alembic upgrade head          # apply pending revisions
+../.venv/bin/alembic current               # what the DB is on
+../.venv/bin/alembic check                 # fail if models and DB differ
+../.venv/bin/alembic revision --autogenerate -m "add x"
+```
+
+The URL comes from `DATABASE_URL` via `app.core.config.settings`; `alembic.ini`
+deliberately leaves `sqlalchemy.url` empty so the migration can never be
+pointed at a different database than the app.
+
+## Existing databases
+
+`62da29fabc11` is the baseline. Databases created by the old `create_all`
+script already have every table, so they are **stamped**, not upgraded:
+
+```bash
+python scripts/init_db.py     # detects this and does it for you
+```
+
+## Notes
+
+- Autogenerate compares against the **default schema**. With a multi-schema
+  search path, the psycopg dialect lists tables from every schema on the path;
+  the baseline was generated against an empty scratch schema that was the only
+  schema on the path.
+- `CREATE EXTENSION IF NOT EXISTS vector` is part of the baseline. On Supabase
+  the extension already exists, so it is a no-op.
+- Changing `EMBEDDING_DIMENSIONS` requires a migration that alters the
+  `chunks.embedding` column **and** rebuilds the HNSW index.
+- `tests` never run migrations; they create tables from the models.
