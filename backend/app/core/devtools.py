@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from llm import HashingEmbedder
+from app.core.llm import HashingEmbedder
 
 
 class FakeLLM:

@@ -1,0 +1,33 @@
+[project]
+name = "agentic-rag"
+version = "0.1.0"
+description = "Agentic RAG over Gmail, Notion and Jira with code-verified citations"
+requires-python = ">=3.12"
+
+# Dependencies deliberately live in requirements.txt (single pinned source,
+# used by both local setup and the Render build). This file only describes
+# the package so it can be installed in editable mode:
+#     pip install -e ./backend
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "C4", "RUF", "ISC", "S", "BLE"]
+ignore = [
+    "E501",  # line length is handled by the formatter, not the linter
+    "S101",  # asserts are the point of a test suite
+    "S311",  # random is not used for cryptography
+]

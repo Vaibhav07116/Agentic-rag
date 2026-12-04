@@ -37,11 +37,11 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from config import settings
-from evidence import EvidenceManager
-from llm import LLMClient, LLMError, get_llm
-from memory import MemoryManager
-from rag import RAGPipeline
+from app.core.config import settings
+from app.core.evidence import EvidenceManager
+from app.core.llm import LLMClient, LLMError, get_llm
+from app.core.memory import MemoryManager
+from app.core.rag import RAGPipeline
 
 log = logging.getLogger(__name__)
 
@@ -264,7 +264,7 @@ class AgenticOrchestrator:
         # all sources. This is the one deliberate case where we fan out fully.
         if not chosen:
             chosen = [s for s in ("gmail", "notion", "jira") if s in enabled]
-            reasons = {s: "no specific keyword; broad project question" for s in chosen}
+            reasons = dict.fromkeys(chosen, "no specific keyword; broad project question")
 
         skipped = sorted(enabled - set(chosen))
         logs = [f"Selected sources: {', '.join(chosen) or 'none'}"]

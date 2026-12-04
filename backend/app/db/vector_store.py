@@ -1,0 +1,204 @@
+"""pgvector implementation of the vector store.
+
+Same four methods as the Chroma store it replaces, so the orchestrator does not
+know or care which one is behind it:
+
+    add_documents(documents) -> list[str]
+    similarity_search(query, k, where) -> list[(Document, score)]
+    count() -> int
+    reset()
+
+Two differences that matter:
+
+  * Vectors live in the same database as users, threads and quotas, so a
+    deleted thread or a re-ingested document is one transaction, not a
+    cross-service reconciliation job.
+  * The embedding width is fixed by the column (see `models.EMBEDDING_DIM`).
+    A degraded embedder returning a shorter vector is zero-padded, which
+    preserves cosine ranking because padding does not change direction.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import uuid
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.rag import Document
+from app.db.models import EMBEDDING_DIM, Chunk
+from app.db.session import get_session_factory
+
+log = logging.getLogger(__name__)
+
+DEMO_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
+
+def _chunk_id(content: str, source: str) -> str:
+    """Content-addressed id: re-ingesting the same text is idempotent."""
+    return hashlib.sha256(f"{source}\x00{content}".encode()).hexdigest()[:32]
+
+
+def _fit(vector: Sequence[float], dim: int = EMBEDDING_DIM) -> list[float]:
+    """Pad or truncate to the column width.
+
+    Zero-padding leaves the direction of the vector unchanged, so cosine
+    similarity — and therefore ranking — is unaffected. Truncation is the
+    Matryoshka behaviour the embedding model documents.
+    """
+    values = list(vector)
+    if len(values) == dim:
+        return values
+    if len(values) > dim:
+        return values[:dim]
+    return values + [0.0] * (dim - len(values))
+
+
+class PgVectorStore:
+    """Vector search backed by the `chunks` table."""
+
+    def __init__(
+        self,
+        embed_fn: Callable[[Sequence[str]], list[list[float]]],
+        *,
+        user_id: uuid.UUID | None = None,
+        include_demo: bool = True,
+        session_factory=None,
+    ):
+        self.embed = embed_fn
+        self.user_id = user_id
+        self.include_demo = include_demo
+        self._session_factory = session_factory or get_session_factory
+
+    # ── plumbing ─────────────────────────────────────────────────────
+
+    @contextmanager
+    def _session(self) -> Iterator[Session]:
+        session = self._session_factory()()
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def _scope(self, statement):
+        """Restrict to rows this instance is allowed to see.
+
+        Demo rows (user_id IS NULL) are shared. Private rows are never returned
+        to another user — this is the isolation boundary, so it lives in one
+        place rather than in every caller.
+        """
+        if self.user_id is None:
+            return statement.where(Chunk.user_id.is_(None))
+        if self.include_demo:
+            return statement.where(
+                (Chunk.user_id == self.user_id) | Chunk.user_id.is_(None)
+            )
+        return statement.where(Chunk.user_id == self.user_id)
+
+    # ── writes ───────────────────────────────────────────────────────
+
+    def add_documents(self, documents: Sequence[Document]) -> list[str]:
+        documents = [d for d in documents if d.content and d.content.strip()]
+        if not documents:
+            return []
+
+        embeddings = self.embed([d.content for d in documents])
+        if len(embeddings) != len(documents):
+            raise RuntimeError(
+                f"Embedding count mismatch: {len(embeddings)} vectors for {len(documents)} texts"
+            )
+
+        rows = []
+        for document, vector in zip(documents, embeddings, strict=True):
+            source = str(document.metadata.get("source", ""))
+            rows.append(
+                {
+                    "id": _chunk_id(document.content, source),
+                    "user_id": self.user_id,
+                    "content": document.content,
+                    "embedding": _fit(vector),
+                    "meta": document.metadata,
+                    "chunk_index": int(document.metadata.get("chunk_index", 0) or 0),
+                }
+            )
+
+        statement = insert(Chunk).values(rows)
+        statement = statement.on_conflict_do_update(
+            index_elements=[Chunk.id],
+            set_={
+                "content": statement.excluded.content,
+                "embedding": statement.excluded.embedding,
+                # The column is named "metadata" while the attribute is `meta`,
+                # so `excluded` must be indexed by column name.
+                "metadata": statement.excluded["metadata"],
+            },
+        )
+        with self._session() as session:
+            session.execute(statement)
+
+        log.info("Upserted %d chunk(s)", len(rows))
+        return [row["id"] for row in rows]
+
+    # ── reads ────────────────────────────────────────────────────────
+
+    def similarity_search(
+        self,
+        query: str,
+        k: int | None = None,
+        where: dict | None = None,
+    ) -> list[tuple[Document, float]]:
+        k = k or settings.top_k_retrieval
+        if not query or not query.strip():
+            return []
+
+        vector = _fit(self.embed([query])[0])
+        distance = Chunk.embedding.cosine_distance(vector).label("distance")
+
+        statement = self._scope(select(Chunk, distance))
+        for key, value in (where or {}).items():
+            statement = statement.where(Chunk.meta[key].astext == str(value))
+        statement = statement.order_by(distance).limit(k)
+
+        with self._session() as session:
+            rows = session.execute(statement).all()
+
+        hits: list[tuple[Document, float]] = []
+        for chunk, dist in rows:
+            similarity = max(0.0, min(1.0, 1.0 - float(dist)))
+            hits.append(
+                (
+                    Document(content=chunk.content, metadata=dict(chunk.meta or {}), id=chunk.id),
+                    similarity,
+                )
+            )
+        return hits
+
+    def count(self) -> int:
+        statement = self._scope(select(func.count()).select_from(Chunk))
+        with self._session() as session:
+            return int(session.execute(statement).scalar_one())
+
+    def reset(self) -> None:
+        """Delete every row this instance can see. Used by re-ingest and tests."""
+        statement = self._scope(delete(Chunk))
+        with self._session() as session:
+            session.execute(statement)
+
+    def delete_ids(self, ids: Sequence[str]) -> int:
+        """Delete specific chunks. Safer than `reset` when other data must survive."""
+        if not ids:
+            return 0
+        statement = self._scope(delete(Chunk)).where(Chunk.id.in_(list(ids)))
+        with self._session() as session:
+            result = session.execute(statement)
+            return int(result.rowcount or 0)

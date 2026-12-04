@@ -18,7 +18,7 @@ is a much worse failure than an exception.
 
 from __future__ import annotations
 
-from connectors.base import SourceItem
+from app.connectors.base import SourceItem
 
 
 class GmailConnector:

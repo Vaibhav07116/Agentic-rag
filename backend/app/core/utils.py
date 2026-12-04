@@ -17,7 +17,7 @@ import tempfile
 from datetime import datetime
 from typing import Any
 
-from config import settings
+from app.core.config import settings
 
 log = logging.getLogger(__name__)
 
@@ -96,7 +96,7 @@ def _check_config() -> None:
 
 
 def _check_evidence() -> None:
-    from evidence import EvidenceManager
+    from app.core.evidence import EvidenceManager
 
     manager = EvidenceManager()
     first = manager.add_evidence("jira:1", "Status is blocked", 0.9, "jira_mcp",
@@ -114,7 +114,7 @@ def _check_evidence() -> None:
 
 
 def _check_memory() -> None:
-    from memory import MemoryManager
+    from app.core.memory import MemoryManager
 
     with tempfile.TemporaryDirectory() as tmp:
         manager = MemoryManager(short_limit=2, long_db_path=os.path.join(tmp, "m.json"))
@@ -133,8 +133,8 @@ def _check_memory() -> None:
 
 
 def _check_vector_store() -> None:
-    from llm import HashingEmbedder
-    from rag import Document, VectorStore, chunk_text
+    from app.core.llm import HashingEmbedder
+    from app.core.rag import Document, VectorStore, chunk_text
 
     assert len(chunk_text("word " * 500, 1000, 200)) > 1
 
@@ -161,10 +161,10 @@ def _check_graph() -> None:
     The vector store is a temporary directory on purpose: the self-test must
     never read or write the collection the user is actually working with.
     """
-    from memory import MemoryManager
-    from orchestrator import AgenticOrchestrator
-    from rag import Document, RAGPipeline, VectorStore
-    from tests.fake_llm import FakeLLM
+    from app.core.devtools import FakeLLM
+    from app.core.memory import MemoryManager
+    from app.core.orchestrator import AgenticOrchestrator
+    from app.core.rag import Document, RAGPipeline, VectorStore
 
     with tempfile.TemporaryDirectory() as tmp:
         fake = FakeLLM()
@@ -198,7 +198,7 @@ def _check_graph() -> None:
 
 
 def _check_llm() -> None:
-    from llm import get_llm
+    from app.core.llm import get_llm
 
     health = get_llm().health()
     if not health.get("ok"):

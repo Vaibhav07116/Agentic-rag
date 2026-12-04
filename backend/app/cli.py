@@ -20,8 +20,8 @@ import logging
 import sys
 from typing import Any
 
-from config import settings
-from utils import (
+from app.core.config import settings
+from app.core.utils import (
     ensure_directories,
     print_banner,
     run_selftest,
@@ -37,7 +37,7 @@ def _setup_logging(verbose: bool) -> None:
 
 
 def _print_result(result: dict[str, Any], show_logs: bool) -> None:
-    from orchestrator import render_result
+    from app.core.orchestrator import render_result
 
     print()
     print(render_result(result))
@@ -72,7 +72,7 @@ def cmd_selftest(args: argparse.Namespace) -> int:
 
 
 def cmd_health(args: argparse.Namespace) -> int:
-    from llm import get_llm
+    from app.core.llm import get_llm
 
     health = get_llm().health()
     print(json.dumps(health, indent=2))
@@ -84,7 +84,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
         print("Query must be at least 3 characters.", file=sys.stderr)
         return 2
 
-    from orchestrator import get_orchestrator
+    from app.core.orchestrator import get_orchestrator
 
     result = get_orchestrator().invoke(args.query)
 
@@ -97,7 +97,7 @@ def cmd_ask(args: argparse.Namespace) -> int:
 
 
 def cmd_chat(args: argparse.Namespace) -> int:
-    from orchestrator import get_orchestrator
+    from app.core.orchestrator import get_orchestrator
 
     orchestrator = get_orchestrator()
     print_banner()
@@ -105,7 +105,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
 
     while True:
         try:
-            question = input("you › ").strip()
+            question = input("you > ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
             return 0
@@ -126,8 +126,8 @@ def cmd_chat(args: argparse.Namespace) -> int:
 
 
 def cmd_search(args: argparse.Namespace) -> int:
-    from llm import get_llm
-    from rag import RAGPipeline
+    from app.core.llm import get_llm
+    from app.core.rag import RAGPipeline
 
     pipeline = RAGPipeline(embed_fn=get_llm().embed)
     result = pipeline.query(args.query, k=args.k)
@@ -145,8 +145,8 @@ def cmd_search(args: argparse.Namespace) -> int:
 
 
 def cmd_ingest(args: argparse.Namespace) -> int:
-    from llm import get_llm
-    from rag import Document, RAGPipeline
+    from app.core.llm import get_llm
+    from app.core.rag import Document, RAGPipeline
 
     try:
         with open(args.path, encoding="utf-8") as handle:
@@ -169,7 +169,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
 
 
 def cmd_memory(args: argparse.Namespace) -> int:
-    from memory import MemoryManager
+    from app.core.memory import MemoryManager
 
     manager = MemoryManager()
 

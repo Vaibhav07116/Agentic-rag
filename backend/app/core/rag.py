@@ -27,7 +27,7 @@ from typing import Any
 
 import chromadb
 
-from config import settings as default_settings
+from app.core.config import settings as default_settings
 
 log = logging.getLogger(__name__)
 
@@ -190,7 +190,7 @@ class VectorStore:
         ids = (results.get("ids") or [[]])[0]
 
         hits: list[tuple[Document, float]] = []
-        for doc_id, text, distance, metadata in zip(ids, documents, distances, metadatas):
+        for doc_id, text, distance, metadata in zip(ids, documents, distances, metadatas, strict=False):
             # Chroma cosine distance is 1 - cosine_similarity, so this maps
             # back to a 0..1 similarity.
             similarity = max(0.0, min(1.0, 1.0 - float(distance)))
@@ -231,7 +231,7 @@ class RAGPipeline:
         if vector_store is None:
             if embed_fn is None:
                 # Imported lazily so `import rag` never requires an API key.
-                from llm import get_llm
+                from app.core.llm import get_llm
 
                 client = get_llm()
                 embed_fn = client.embed

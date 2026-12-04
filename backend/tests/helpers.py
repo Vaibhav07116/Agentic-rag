@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import os
 
-from memory import MemoryManager
-from orchestrator import AgenticOrchestrator
-from rag import Document, RAGPipeline, VectorStore
-from tests.fake_llm import FakeLLM
+from app.core.devtools import FakeLLM
+from app.core.memory import MemoryManager
+from app.core.orchestrator import AgenticOrchestrator
+from app.core.rag import Document, RAGPipeline, VectorStore
 
 
 def make_orchestrator(

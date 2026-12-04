@@ -15,7 +15,7 @@ Notes for implementation:
 
 from __future__ import annotations
 
-from connectors.base import SourceItem
+from app.connectors.base import SourceItem
 
 
 class JiraConnector:

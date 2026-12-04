@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import pytest
 
-from evidence import EvidenceManager
-from llm import HashingEmbedder, LLMError, extract_json
-from memory import MemoryManager, ShortTermMemory
-from rag import Document, VectorStore, chunk_text
+from app.core.evidence import EvidenceManager
+from app.core.llm import HashingEmbedder, LLMError, extract_json
+from app.core.memory import MemoryManager, ShortTermMemory
+from app.core.rag import Document, VectorStore, chunk_text
 from tests.helpers import make_orchestrator
 
 # ── LLM helpers ──────────────────────────────────────────────────────
@@ -43,8 +43,8 @@ def test_hashing_embedder_is_deterministic_and_normalised():
 # ── Model fallback chain ─────────────────────────────────────────────
 
 def _client(tmp_path, **overrides):
-    from config import Settings
-    from llm import LLMClient
+    from app.core.config import Settings
+    from app.core.llm import LLMClient
 
     settings = Settings(
         llm_preset="ollama",
@@ -213,7 +213,7 @@ def test_irrelevant_documents_are_filtered_by_the_relevance_floor(tmp_path):
 
 
 def test_graph_refuses_to_answer_without_evidence(tmp_path, monkeypatch):
-    from config import settings
+    from app.core.config import settings
 
     # Disable every source: the planner then has nothing to call, and the
     # system must say so instead of answering from model priors.

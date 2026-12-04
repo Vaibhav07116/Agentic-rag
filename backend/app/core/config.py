@@ -1,18 +1,35 @@
-"""Central configuration for the Agentic RAG system.
+"""Central configuration.
 
-Uses pydantic-settings so values come from (in order of precedence):
-    1. real environment variables
-    2. the .env file next to this module
+Values come from, in order of precedence:
+
+    1. real environment variables (how the deployed app is configured)
+    2. the .env file at the repository root
     3. the defaults declared below
 
-Import as:  from config import settings
+Import as:  from app.core.config import settings
 """
 
-import os
+from __future__ import annotations
+
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _find_env_file() -> str:
+    """Locate the repository .env regardless of the current directory.
+
+    pydantic-settings resolves `env_file` relative to the *process* working
+    directory, which silently breaks when the app is started from `backend/`
+    or by a process manager. Walking up from this module is deterministic.
+    """
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / ".env"
+        if candidate.is_file():
+            return str(candidate)
+    return ".env"
 
 
 class Settings(BaseSettings):
@@ -22,11 +39,29 @@ class Settings(BaseSettings):
     # opt out of the warning rather than renaming a field the rest of the code
     # already refers to.
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_find_env_file(),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
         protected_namespaces=(),
+    )
+
+    # ── Application ──────────────────────────────────────────────────
+    app_env: Literal["dev", "prod"] = Field(
+        default="dev",
+        description="'prod' enables stricter CORS and hides debug output.",
+    )
+    api_cors_origins: str = Field(
+        default="http://localhost:5173,http://127.0.0.1:5173",
+        description="Comma-separated list of allowed browser origins.",
+    )
+    daily_query_limit: int = Field(
+        default=50,
+        ge=1,
+        description=(
+            "Questions a single user may ask per day. The public demo runs on a "
+            "free LLM quota, so an uncapped endpoint would be drained by bots."
+        ),
     )
 
     # ── LLM provider (free-tier API, OpenAI-compatible) ──────────────
@@ -79,18 +114,13 @@ class Settings(BaseSettings):
         gt=0,
         description=(
             "Per-request timeout for LLM calls. Kept well under two minutes: "
-            "a saturated free-tier model times out rather than answering, and "
-            "every second spent waiting is a second not spent on the fallback."
+            "a saturated free-tier model times out rather than answering."
         ),
     )
     model_preference_ttl_s: float = Field(
         default=1800.0,
         gt=0,
-        description=(
-            "How long a working fallback model is preferred before the primary "
-            "is retried. Persisted to MODEL_STATE_PATH so one-shot CLI runs do "
-            "not each pay a timeout against a saturated model."
-        ),
+        description="How long a working fallback model is preferred before the primary is retried.",
     )
     model_state_path: str = Field(
         default="./data/model_state.json",
@@ -107,17 +137,46 @@ class Settings(BaseSettings):
         default="",
         description="Embedding model name. Empty = use the provider preset's default.",
     )
+    embedding_dimensions: int = Field(
+        default=1536,
+        ge=1,
+        description=(
+            "Requested embedding width. gemini-embedding-001 outputs 3072 by "
+            "default, but pgvector cannot index more than 2000 dimensions, so we "
+            "truncate (Matryoshka) to a width that can be indexed."
+        ),
+    )
     st_embedding_model: str = Field(
         default="all-MiniLM-L6-v2",
         description="Local Sentence-Transformers model, used only as a fallback.",
     )
     chroma_dir: str = Field(
         default="./data/chroma",
-        description="Persistent directory for the ChromaDB collection.",
+        description="Persistent directory for the ChromaDB collection (offline fallback).",
     )
     chroma_collection: str = Field(
         default="agentic_rag",
         description="ChromaDB collection name.",
+    )
+
+    # ── Database (Supabase Postgres + pgvector) ──────────────────────
+    database_url: str = Field(
+        default="",
+        description="PostgreSQL connection URI. Supabase requires SSL.",
+    )
+    db_pool_size: int = Field(default=5, ge=1, description="SQLAlchemy pool size.")
+    db_pool_recycle_s: int = Field(
+        default=300,
+        ge=0,
+        description="Recycle connections before the pooler closes them.",
+    )
+
+    # ── Supabase (auth) ──────────────────────────────────────────────
+    supabase_url: str = Field(default="", description="Project URL, used to fetch JWKS.")
+    supabase_anon_key: str = Field(default="", description="Public anon key (safe to expose).")
+    supabase_service_role_key: str = Field(
+        default="",
+        description="Bypasses row-level security. Server-side only, never sent to a client.",
     )
 
     # ── Chunking / retrieval ─────────────────────────────────────────
@@ -129,21 +188,15 @@ class Settings(BaseSettings):
         ge=0.0,
         le=1.0,
         description=(
-            "Absolute sanity floor for ingested documents. Deliberately low: "
-            "cosine similarity is compressed differently by every embedding "
-            "model (Gemini unrelated pairs score ~0.5, the hashing fallback "
-            "~0.0), so an absolute threshold cannot be the only filter."
+            "Absolute sanity floor for retrieved documents. Deliberately low: "
+            "cosine similarity is compressed differently by every embedding model."
         ),
     )
     document_relative_floor: float = Field(
         default=0.5,
         ge=0.0,
         le=1.0,
-        description=(
-            "Also require a chunk to score at least this fraction of the best "
-            "hit. This adapts to the embedder's scale, which an absolute "
-            "threshold cannot do."
-        ),
+        description="Also require a chunk to score at least this fraction of the best hit.",
     )
     max_context_chars: int = Field(
         default=8000,
@@ -157,7 +210,7 @@ class Settings(BaseSettings):
     )
     long_term_db_path: str = Field(
         default="./data/memory.json",
-        description="JSON file backing long-term memory.",
+        description="JSON file backing long-term memory in local/offline mode.",
     )
 
     # ── Tool integrations ────────────────────────────────────────────
@@ -169,7 +222,7 @@ class Settings(BaseSettings):
     debug_mode: bool = False
 
     @model_validator(mode="after")
-    def _fill_api_key_from_provider_env(self) -> "Settings":
+    def _fill_api_key_from_provider_env(self) -> Settings:
         """Accept the vendor-native key names as a convenience.
 
         Users usually already have GEMINI_API_KEY / GROQ_API_KEY /
@@ -178,6 +231,8 @@ class Settings(BaseSettings):
         """
         if self.llm_api_key:
             return self
+
+        import os
 
         vendor_env = {
             "gemini": "GEMINI_API_KEY",
@@ -198,6 +253,25 @@ class Settings(BaseSettings):
             "jira": self.enable_jira,
         }
         return [name for name, enabled in mapping.items() if enabled]
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [origin.strip() for origin in self.api_cors_origins.split(",") if origin.strip()]
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        """SQLAlchemy needs the driver named explicitly.
+
+        Supabase hands out `postgresql://...`; SQLAlchemy would default to
+        psycopg2, which is not installed. Rewriting the scheme keeps the
+        connection string the user pasted unchanged.
+        """
+        url = self.database_url
+        if url.startswith("postgresql://"):
+            return url.replace("postgresql://", "postgresql+psycopg://", 1)
+        if url.startswith("postgres://"):
+            return url.replace("postgres://", "postgresql+psycopg://", 1)
+        return url
 
 
 settings = Settings()

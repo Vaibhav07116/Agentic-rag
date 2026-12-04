@@ -32,7 +32,7 @@ import threading
 import time
 from typing import Any
 
-from config import settings as default_settings
+from app.core.config import settings as default_settings
 
 log = logging.getLogger(__name__)
 
@@ -197,7 +197,7 @@ class LongTermMemory:
             return ""
         lines = ["Known context (long-term memory):"]
         for fact in facts:
-            key = fact["key"].replace("_", " ").replace(".", " › ")
+            key = fact["key"].replace("_", " ").replace(".", " > ")
             lines.append(f"- {key}: {fact.get('value', '')}")
         return "\n".join(lines)
 

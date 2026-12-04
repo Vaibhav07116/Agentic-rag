@@ -37,8 +37,8 @@ from typing import Any
 
 from openai import APIConnectionError, APIError, APIStatusError, OpenAI, RateLimitError
 
-from config import Settings
-from config import settings as default_settings
+from app.core.config import Settings
+from app.core.config import settings as default_settings
 
 log = logging.getLogger(__name__)
 
@@ -408,7 +408,13 @@ class LLMClient:
 
         if self.embedding_model and not self._embedding_degraded:
             try:
-                response = self._client.embeddings.create(model=self.embedding_model, input=batch)
+                request: dict[str, Any] = {"model": self.embedding_model, "input": batch}
+                # Truncating the embedding (Matryoshka) keeps the vector narrow
+                # enough for pgvector to index. Not every provider accepts the
+                # parameter, so it is only sent to the model that documents it.
+                if self.settings.embedding_dimensions and "gemini" in self.embedding_model.lower():
+                    request["dimensions"] = self.settings.embedding_dimensions
+                response = self._client.embeddings.create(**request)
                 return [item.embedding for item in response.data]
             except Exception as exc:  # noqa: BLE001 - any failure means "fall back"
                 log.warning(
