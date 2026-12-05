@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# The API is not a crawlable site.
+Disallow: /api/
