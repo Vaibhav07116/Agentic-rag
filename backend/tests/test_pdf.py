@@ -1,14 +1,28 @@
 """PDF extraction tests.
 
-The fixture is a hand-built single-page PDF so the suite needs no binary
-sample in the repository and no network access.
+The PDFs are built in-process: a hand-written text PDF (no binary fixture) and a
+raster image saved as PDF for the OCR path. The OCR test runs only where the
+tesseract binary exists; the Docker image installs it, a bare checkout may not.
 """
 
 from __future__ import annotations
 
-import pytest
+import io
+import shutil
+from pathlib import Path
 
-from app.core.pdf import PdfTextError, extract_text
+import pytest
+from PIL import Image, ImageDraw, ImageFont
+
+from app.core.config import settings
+from app.core.pdf import PdfTextError, ScannedPdfError, extract_text
+
+OCR_READY = shutil.which("tesseract") is not None
+FONT_CANDIDATES = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+)
 
 
 def _pdf(text: str) -> bytes:
@@ -40,6 +54,32 @@ def _pdf(text: str) -> bytes:
     return bytes(out)
 
 
+def _font(size: int):
+    for candidate in FONT_CANDIDATES:
+        if Path(candidate).is_file():
+            return ImageFont.truetype(candidate, size)
+    return ImageFont.load_default(size=size)
+
+
+def _scanned_pdf(text: str, pages: int = 1) -> bytes:
+    """A PDF with no text layer: rendered text saved as a raster image."""
+    images = []
+    for _ in range(pages):
+        image = Image.new("RGB", (1700, 500), "white")
+        ImageDraw.Draw(image).text((70, 190), text, fill="black", font=_font(64))
+        images.append(image)
+
+    out = io.BytesIO()
+    images[0].save(
+        out,
+        format="PDF",
+        resolution=150,
+        save_all=True,
+        append_images=images[1:],
+    )
+    return out.getvalue()
+
+
 def test_extracts_text_from_a_pdf():
     assert "Hello PDF from the test suite" in extract_text(
         _pdf("Hello PDF from the test suite")
@@ -51,6 +91,23 @@ def test_rejects_bytes_that_are_not_a_pdf():
         extract_text(b"this is not a pdf")
 
 
-def test_rejects_a_pdf_with_no_text_layer():
-    with pytest.raises(PdfTextError, match="No extractable text"):
-        extract_text(_pdf(""))
+def test_rejects_a_pdf_with_no_text_layer_when_ocr_is_off():
+    with pytest.raises(ScannedPdfError, match="No extractable text"):
+        extract_text(_pdf(""), ocr=False)
+
+
+def test_rejects_a_scanned_pdf_when_ocr_is_off():
+    with pytest.raises(ScannedPdfError, match="scanned or image-only"):
+        extract_text(_scanned_pdf("NORTHWIND ATLAS"), ocr=False)
+
+
+def test_page_limit_is_reported_before_ocring(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(settings, "ocr_max_pages", 1)
+    with pytest.raises(PdfTextError, match="OCR is limited to 1 pages"):
+        extract_text(_scanned_pdf("NORTHWIND ATLAS", pages=2))
+
+
+@pytest.mark.skipif(not OCR_READY, reason="tesseract binary is not installed")
+def test_ocr_reads_an_image_only_pdf():
+    text = extract_text(_scanned_pdf("NORTHWIND ATLAS CUTOVER"))
+    assert "ATLAS" in text.upper()

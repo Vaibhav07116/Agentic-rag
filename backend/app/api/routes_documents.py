@@ -4,7 +4,8 @@ A user can upload text or a PDF, which is chunked, embedded and stored under
 their own `user_id`. Those chunks are private: `PgVectorStore._scope` only ever
 returns them to their owner, plus the shared demo workspace.
 
-PDFs are parsed server-side with pypdf. The browser sends the file, not
+PDFs are parsed server-side with pypdf. Pages without a text layer are OCR'd
+with Tesseract (installed in the Docker image). The browser sends the file, not
 `file.text()` — decoding PDF bytes as UTF-8 produces mojibake, which embeds
 into meaningless vectors.
 """
@@ -16,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import CurrentUser, CurrentUserDep
 from app.api.schemas import DocumentCreate
@@ -101,7 +103,8 @@ async def ingest_pdf(
         )
 
     try:
-        content = extract_text(data)
+        # pypdf extraction and OCR are CPU-bound; keep the event loop free.
+        content = await run_in_threadpool(extract_text, data)
     except PdfTextError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 

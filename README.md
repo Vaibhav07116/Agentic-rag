@@ -195,7 +195,7 @@ Every endpoint requires `Authorization: Bearer <supabase access token>` except
 | `GET`/`POST` | `/api/memory` | Long-term facts |
 | `DELETE` | `/api/memory/{key}` | Forget a fact |
 | `GET`/`POST` | `/api/documents` | List / ingest text (private to the user) |
-| `POST` | `/api/documents/pdf` | Upload a PDF; text is extracted server-side |
+| `POST` | `/api/documents/pdf` | Upload a PDF; text layer is read, scans are OCR'd |
 | `DELETE` | `/api/documents/{doc_id}` | Remove one upload and all its chunks |
 
 `POST /api/ask` event sequence:
@@ -210,14 +210,27 @@ Every endpoint requires `Authorization: Bearer <supabase access token>` except
 The `done` event is authoritative: tokens are the raw draft, `result.answer` is
 the version whose citation markers passed verification.
 
+### PDFs and scans
+
+`POST /api/documents/pdf` accepts multipart uploads up to 20 MB. Text layers are
+read with `pypdf`; pages without one (scans, photos, screenshots) are rendered
+with `pypdfium2` and OCR'd by Tesseract, which the Docker image installs. The
+result is chunked and embedded exactly like pasted text.
+
+OCR is deliberately bounded so a free 0.1-CPU instance cannot hang a request:
+180 DPI, at most 20 pages per upload, 45 s per page and a 75 s total budget.
+The knobs are `OCR_ENABLED`, `OCR_LANGUAGES` (the image ships `eng`),
+`OCR_DPI`, `OCR_MAX_PAGES`, `OCR_PAGE_TIMEOUT_S` and `OCR_TIME_BUDGET_S`.
+Larger scans should be split into separate uploads.
+
 ---
 
 ## Tests
 
 ```bash
 cd backend
-../.venv/bin/python -m pytest                     # 44 offline tests, no key, no network
-RUN_DB_TESTS=1 ../.venv/bin/python -m pytest      # + 10 tests against real Postgres
+../.venv/bin/python -m pytest                     # 54 offline tests, no key, no network
+RUN_DB_TESTS=1 ../.venv/bin/python -m pytest      # + 9 tests against real Postgres
 ../.venv/bin/python -m ruff check .
 ```
 
@@ -353,6 +366,10 @@ render.yaml      Render blueprint
   proves a marker points at retrieved evidence; it does not prove the
   sentence is entailed by that evidence. That needs an entailment model and
   is deliberately out of scope.
+- **OCR is bounded, and it is not a document parser.** Tesseract handles printed
+  text; handwriting, dense tables and badly rotated scans come out poorly, and
+  uploads over the OCR page/time budget must be split. The image ships English
+  trained data only.
 - **Tool results are not persisted to the vector store**, so they are only
   searchable within the turn that fetched them.
 

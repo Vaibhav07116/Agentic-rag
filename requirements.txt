@@ -22,7 +22,10 @@ pgvector==0.5.1             # `vector` column type + cosine distance
 alembic==1.20.1             # migrations (schema is captured once it settles)
 
 # ── Documents ────────────────────────────────────────────────────────
-pypdf==7.2.0                # PDF text extraction (pure Python, no OS binary)
+pypdf==7.2.0                # PDF text-layer extraction (pure Python)
+pypdfium2==5.15.2           # render scanned PDF pages to images (wheel, no OS libs)
+pytesseract==0.3.13         # OCR wrapper; needs the tesseract-ocr binary (Docker)
+pillow==13.0.0              # image handoff between pypdfium2 and tesseract
 
 # ── Local vector store (offline fallback, no database needed) ────────
 chromadb==1.5.9

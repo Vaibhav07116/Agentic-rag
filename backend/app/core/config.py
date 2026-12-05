@@ -199,6 +199,52 @@ class Settings(BaseSettings):
         description="Bypasses row-level security. Server-side only, never sent to a client.",
     )
 
+    # ── PDF OCR (scanned documents) ──────────────────────────────────
+    ocr_enabled: bool = Field(
+        default=True,
+        description=(
+            "Run Tesseract on PDF pages that have no text layer. The Docker image "
+            "installs the binary; local checkouts without it fall back to a clear error."
+        ),
+    )
+    ocr_languages: str = Field(
+        default="eng",
+        description=(
+            "Tesseract language codes, '+' separated. The image ships 'eng' only; "
+            "install additional traineddata to use more."
+        ),
+    )
+    ocr_dpi: int = Field(
+        default=180,
+        ge=72,
+        le=400,
+        description=(
+            "Render resolution for OCR. 180 DPI reads clean 10-12pt scans while "
+            "staying affordable on a free 0.1-CPU instance."
+        ),
+    )
+    ocr_max_pages: int = Field(
+        default=20,
+        ge=1,
+        description=(
+            "Pages per upload that may be OCR'd. A ceiling so one scan cannot "
+            "occupy the request for minutes; larger PDFs must be split."
+        ),
+    )
+    ocr_page_timeout_s: float = Field(
+        default=45.0,
+        gt=0,
+        description="Tesseract wall-clock limit for a single page.",
+    )
+    ocr_time_budget_s: float = Field(
+        default=75.0,
+        gt=0,
+        description=(
+            "Overall OCR budget for one upload. Stops before the platform's "
+            "request timeout instead of returning a 502 after minutes of work."
+        ),
+    )
+
     # ── Chunking / retrieval ─────────────────────────────────────────
     chunk_size: int = Field(default=1000, ge=100, description="Characters per chunk.")
     chunk_overlap: int = Field(default=200, ge=0, description="Character overlap between chunks.")

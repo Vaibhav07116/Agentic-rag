@@ -167,7 +167,7 @@ export default function DocumentsPanel({ open, onClose }: Props) {
             }}
             placeholder={
               file
-                ? "PDF selected — its text will be extracted on the server."
+                ? "PDF selected — text is extracted, and scans are OCR'd, on the server."
                 : "…or paste the text here."
             }
             rows={5}
@@ -177,7 +177,7 @@ export default function DocumentsPanel({ open, onClose }: Props) {
           <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-wider text-neutral-600">
             <span>
               {file
-                ? "PDF text extracted server-side (max 20 MB)"
+                ? "PDF text, or OCR for scans, extracted server-side (max 20 MB)"
                 : tooLong
                   ? "Too long for the API"
                   : "Text is embedded as-is"}

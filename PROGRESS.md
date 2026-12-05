@@ -28,8 +28,8 @@ workspace and gets a cited answer — no setup, no OAuth, no key of their own.**
 ## ✅ Verified working (2026-12-04)
 
 ```
-pytest -q (from backend/)          → 52 passed, 9 skipped
-RUN_DB_TESTS=1 pytest -q           → 54 passed (real Supabase)
+pytest -q (from backend/)          → 54 passed, 10 skipped
+RUN_DB_TESTS=1 pytest -q           → 63 passed, 1 skipped (real Supabase)
 ruff check .                       → All checks passed
 npm run build (from frontend/)      → tsc clean, vite build ok
 docker build + docker run          → /health ok:true, DB 17.12, /api/ask 401 without token
@@ -49,10 +49,17 @@ document → listed with its chunk count → ask about it → the answer cites
 API-level test also confirmed 13 demo documents stay shared and non-deletable.
 
 PDF uploads are parsed server-side with pypdf (no `pdftotext` binary needed in
-the image). Verified in headless Chrome: pick a PDF → title auto-fills → text is
-extracted and chunked → ask about it → answer cites `UPLOAD / lecture11`. Also
-verified: a scanned PDF returns a clear 422, and a 410k-character extraction is
-rejected before any embedding call.
+the image). Pages with no text layer are rendered by pypdfium2 and OCR'd by
+Tesseract, installed in the image. Verified in headless Chrome: pick a PDF →
+title auto-fills → text is extracted and chunked → ask about it → answer cites
+`UPLOAD / lecture11`. Also verified: a 410k-character extraction is rejected
+before any embedding call.
+
+OCR was verified inside the production image (Tesseract 5.5.0) rather than the
+bare checkout: a rendered image-only PDF produced `NORTHWIND ATLAS CUTOVER`
+exactly, and an API run uploaded a scanned Orion review, answered "14 March
+2027 … Priya Raman" with `[1] upload / Orion migration review (scan)`, then
+deleted it (204). Limits: 180 DPI, 20 OCR pages, 45 s/page, 75 s total.
 
 End-to-end, with real auth and the real model:
 
@@ -177,11 +184,9 @@ recruiter can open). The eval harness is built and passing.
    Anonymous sign-ins). Without it the landing page's main button errors.
 6. After both are live: repeat the headless-Chrome check against production.
 
-Next feature: an OCR fallback for scanned PDFs (pypdf currently returns 422 when
-there is no text layer). Decide between local Tesseract and a free OCR API, then
-wire it into `POST /api/documents/pdf` and update the Docker image.
-
-Then, in value order: real connectors (Notion → Jira → Gmail), remove ChromaDB.
+Next feature: real connectors (Notion → Jira → Gmail), with the free-Gemini
+data-use disclosure already on the auth screen. Remove ChromaDB once pgvector
+covers the offline tests.
 Schema changes are now migration-first (`backend/migrations/`).
 
 ---
@@ -190,6 +195,8 @@ Schema changes are now migration-first (`backend/migrations/`).
 
 - Render free sleeps after 15 min (~40 s cold start); Supabase pauses after 7
   days idle. One keep-alive cron must ship with the deployment.
+- OCR on the free instance is slow. The 20-page / 75-second cap is a product
+  limit, not a bug: larger scans must be split into separate uploads.
 - Free Gemini tier uses inputs to improve Google's products → needs a visible
   disclosure before any real connector.
 - `gemini-3.8-flash` 503s frequently; the fallback chain and the persisted
@@ -234,6 +241,13 @@ Schema changes are now migration-first (`backend/migrations/`).
   extracted characters; scanned PDFs return 422 instead of indexing nothing.
   Embeddings now batch 64 inputs per request for long documents. Verified in
   headless Chrome and against the API (happy path, scan, over-limit).
+- **2026-12-05** — scanned PDF OCR. Pages without a text layer are rendered by
+  pypdfium2 at 180 DPI and read by Tesseract (`pytesseract`); the Docker image
+  installs `tesseract-ocr` + English data. Extraction moved off the event loop
+  (`run_in_threadpool`). Limits (20 pages, 45 s/page, 75 s total) keep a free
+  0.1-CPU instance from hanging a request; mixed PDFs still index their text
+  pages if OCR is unavailable. Verified inside the built image and through the
+  real API with a real user: upload → cited answer → delete.
 - **2026-12-05** — UI redesign. The slate/indigo admin look was replaced with a
   monochrome black system: Geist + Geist Mono, a black canvas with a faint grid,
   hairline borders, white primary actions and a drifting spotlight behind the
