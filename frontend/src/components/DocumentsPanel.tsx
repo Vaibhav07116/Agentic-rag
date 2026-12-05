@@ -1,5 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 
+import Drawer from "./Drawer";
+import { FileText, Paperclip, Trash } from "./Icons";
 import { addDocument, addPdfDocument, deleteDocument, listDocuments } from "../lib/api";
 import type { DocumentSummary } from "../lib/types";
 
@@ -9,6 +11,9 @@ interface Props {
 }
 
 const MAX_CONTENT = 200_000;
+
+const FIELD =
+  "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-neutral-100 outline-none transition placeholder:text-neutral-600 focus:border-neutral-600 focus:ring-2 focus:ring-white/5";
 
 export default function DocumentsPanel({ open, onClose }: Props) {
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
@@ -104,86 +109,33 @@ export default function DocumentsPanel({ open, onClose }: Props) {
     }
   }
 
-  if (!open) return null;
-
   const tooLong = content.length > MAX_CONTENT;
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end">
-      <button
-        aria-label="Close documents"
-        onClick={onClose}
-        className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm"
-      />
-      <div className="relative flex h-full w-full max-w-md flex-col border-l border-white/10 bg-slate-950 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-          <div>
-            <h2 className="text-sm font-semibold text-white">Your documents</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Uploads are private to this account and cited like any other source.
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-2 text-slate-500 transition hover:bg-white/5 hover:text-slate-200"
-          >
-            ×
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-2 overflow-y-auto p-4">
-          {documents.length === 0 && (
-            <p className="px-1 py-6 text-center text-xs leading-relaxed text-slate-600">
-              No documents yet. Paste text or pick a .txt, .md or .pdf file below.
-            </p>
-          )}
-          {documents.map((document) => (
-            <div
-              key={document.id ?? document.title}
-              className="group rounded-xl border border-white/10 bg-slate-900/60 p-3"
-            >
-              <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-slate-200" title={document.title}>
-                    {document.title}
-                  </p>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    {document.chunks} chunk{document.chunks === 1 ? "" : "s"}
-                    {" · "}
-                    {document.source}
-                    {document.added_at
-                      ? ` · ${new Date(document.added_at).toLocaleDateString()}`
-                      : ""}
-                  </p>
-                </div>
-                {document.id && (
-                  <button
-                    onClick={() => remove(document.id as string)}
-                    disabled={busy}
-                    title="Delete document"
-                    className="rounded p-1 text-slate-600 opacity-0 transition hover:bg-rose-500/10 hover:text-rose-300 group-hover:opacity-100"
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-          <p className="px-1 pt-3 text-[11px] leading-relaxed text-slate-600">
-            The 13-document demo workspace is always searchable and is not listed here.
-          </p>
-        </div>
-
-        <form onSubmit={save} className="space-y-2 border-t border-white/10 p-4">
+    <Drawer
+      open={open}
+      onClose={onClose}
+      closeLabel="Close documents"
+      icon={<FileText className="h-4.5 w-4.5" />}
+      title="Your documents"
+      description="Uploads are private to this account and cited like any other source."
+      footer={
+        <form onSubmit={save} className="space-y-2">
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             placeholder="Title, e.g. Incident review"
-            className="w-full rounded-lg border border-white/10 bg-slate-900/60 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-indigo-400/50"
+            className={FIELD}
           />
-          <label className="flex cursor-pointer items-center justify-between rounded-lg border border-dashed border-white/15 px-3 py-2 text-xs text-slate-500 transition hover:border-indigo-400/40 hover:text-slate-300">
-            <span>Choose a .txt, .md or .pdf file</span>
-            <span className="text-indigo-300">Browse</span>
+
+          <label className="flex cursor-pointer items-center justify-between rounded-lg border border-dashed border-line px-3 py-2 text-xs text-neutral-500 transition hover:border-neutral-700 hover:text-neutral-300">
+            <span className="flex items-center gap-2">
+              <Paperclip className="h-3.5 w-3.5" />
+              Choose a .txt, .md or .pdf file
+            </span>
+            <span className="font-mono text-[9px] uppercase tracking-wider text-neutral-400">
+              Browse
+            </span>
             <input
               type="file"
               accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf"
@@ -191,20 +143,22 @@ export default function DocumentsPanel({ open, onClose }: Props) {
               className="hidden"
             />
           </label>
+
           {file && (
-            <div className="flex items-center justify-between gap-2 rounded-lg bg-indigo-500/10 px-3 py-2 text-xs">
-              <span className="min-w-0 truncate text-indigo-200" title={file.name}>
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-xs">
+              <span className="min-w-0 truncate text-neutral-300" title={file.name}>
                 {file.name}
               </span>
               <button
                 type="button"
                 onClick={() => setFile(null)}
-                className="shrink-0 text-indigo-300 transition hover:text-white"
+                className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-neutral-500 transition hover:text-white"
               >
                 remove
               </button>
             </div>
           )}
+
           <textarea
             value={content}
             onChange={(event) => {
@@ -216,13 +170,14 @@ export default function DocumentsPanel({ open, onClose }: Props) {
                 ? "PDF selected — its text will be extracted on the server."
                 : "…or paste the text here."
             }
-            rows={6}
-            className="w-full resize-none rounded-lg border border-white/10 bg-slate-900/60 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-600 focus:border-indigo-400/50"
+            rows={5}
+            className={`${FIELD} resize-none`}
           />
-          <div className="flex items-center justify-between text-[11px] text-slate-600">
+
+          <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-wider text-neutral-600">
             <span>
               {file
-                ? "PDF text is extracted server-side (max 20 MB)"
+                ? "PDF text extracted server-side (max 20 MB)"
                 : tooLong
                   ? "Too long for the API"
                   : "Text is embedded as-is"}
@@ -233,8 +188,10 @@ export default function DocumentsPanel({ open, onClose }: Props) {
                 : `${content.length.toLocaleString()} / ${MAX_CONTENT.toLocaleString()}`}
             </span>
           </div>
+
           {error && <p className="text-xs text-rose-300">{error}</p>}
-          {notice && <p className="text-xs text-emerald-300">{notice}</p>}
+          {notice && <p className="text-xs leading-relaxed text-emerald-300">{notice}</p>}
+
           <button
             type="submit"
             disabled={
@@ -243,12 +200,73 @@ export default function DocumentsPanel({ open, onClose }: Props) {
               (!file && !content.trim()) ||
               (!file && tooLong)
             }
-            className="w-full rounded-lg bg-indigo-500 px-3 py-2 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:opacity-50"
+            className="w-full rounded-lg bg-white px-3 py-2 text-[13px] font-medium text-black transition hover:bg-neutral-200 disabled:cursor-not-allowed disabled:bg-raised disabled:text-neutral-600"
           >
             {busy ? "Indexing…" : "Add to workspace"}
           </button>
         </form>
+      }
+    >
+      <div className="space-y-1.5">
+        {documents.length === 0 && (
+          <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-neutral-600">
+              <FileText className="h-4.5 w-4.5" />
+            </div>
+            <p className="mt-3 text-xs text-neutral-600">No documents yet</p>
+            <p className="mt-1 max-w-[240px] text-[11px] leading-relaxed text-neutral-700">
+              Paste text or pick a .txt, .md or .pdf file below.
+            </p>
+          </div>
+        )}
+
+        {documents.map((document) => (
+          <div
+            key={document.id ?? document.title}
+            className="group rounded-xl border border-line bg-surface/60 p-3 transition hover:border-neutral-800"
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-neutral-500">
+                <FileText className="h-3.5 w-3.5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p
+                  className="truncate text-[13px] font-medium text-neutral-200"
+                  title={document.title}
+                >
+                  {document.title}
+                </p>
+                <p className="mt-1 font-mono text-[9px] uppercase tracking-wider text-neutral-600">
+                  {document.chunks} chunk{document.chunks === 1 ? "" : "s"}
+                  <span className="px-1 text-neutral-800">/</span>
+                  {document.source}
+                  {document.added_at
+                    ? ` · ${new Date(document.added_at).toLocaleDateString()}`
+                    : ""}
+                </p>
+              </div>
+              {document.id && (
+                <button
+                  onClick={() => remove(document.id as string)}
+                  disabled={busy}
+                  title="Delete document"
+                  aria-label="Delete document"
+                  className="rounded-md p-1 text-neutral-600 opacity-0 transition hover:bg-rose-500/10 hover:text-rose-300 group-hover:opacity-100"
+                >
+                  <Trash className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+
+        <div className="pt-3">
+          <p className="rounded-lg border border-line/70 bg-surface/40 px-3 py-2 text-[10px] leading-relaxed text-neutral-600">
+            The 13-document demo workspace is always searchable and is not
+            listed here.
+          </p>
+        </div>
       </div>
-    </div>
+    </Drawer>
   );
 }

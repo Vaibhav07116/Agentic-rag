@@ -3,7 +3,7 @@
 > Living handoff notes. Read this first when resuming.
 > `docs/PROJECT_REPORT.md` is a dated snapshot; this file is always current.
 
-**Last updated:** 2026-12-04
+**Last updated:** 2026-12-05
 **Repo:** https://github.com/Vaibhav07116/Agentic-rag
 **Session:** `ses_df28696c3ffeC3vG6s3IYYnxp9`
 
@@ -102,7 +102,7 @@ frontend/
   src/
     App.tsx           session gate + workspace layout + ask() stream handling
     components/       AuthGate, Sidebar, Chat, CitationText, SourcesPanel,
-                      MemoryPanel, DocumentsPanel, Composer
+                      MemoryPanel, DocumentsPanel, Composer, Drawer, Icons
     lib/              api.ts (SSE over fetch), supabase.ts, types.ts
   vite.config.ts, tsconfig.json, package.json
 docs/            PROJECT_REPORT.md + ui-empty.png, ui-answer.png
@@ -177,6 +177,10 @@ recruiter can open). The eval harness is built and passing.
    Anonymous sign-ins). Without it the landing page's main button errors.
 6. After both are live: repeat the headless-Chrome check against production.
 
+Next feature: an OCR fallback for scanned PDFs (pypdf currently returns 422 when
+there is no text layer). Decide between local Tesseract and a free OCR API, then
+wire it into `POST /api/documents/pdf` and update the Docker image.
+
 Then, in value order: real connectors (Notion → Jira → Gmail), remove ChromaDB.
 Schema changes are now migration-first (`backend/migrations/`).
 
@@ -230,6 +234,15 @@ Schema changes are now migration-first (`backend/migrations/`).
   extracted characters; scanned PDFs return 422 instead of indexing nothing.
   Embeddings now batch 64 inputs per request for long documents. Verified in
   headless Chrome and against the API (happy path, scan, over-limit).
+- **2026-12-05** — UI redesign. The slate/indigo admin look was replaced with a
+  monochrome black system: Geist + Geist Mono, a black canvas with a faint grid,
+  hairline borders, white primary actions and a drifting spotlight behind the
+  hero and auth screens. Rebuilt the sidebar, chat/empty state, composer,
+  citation chips, sources rail, and both drawers (new shared `Drawer`
+  component), plus a full icon set. Added a working ⌘K shortcut for a new
+  conversation. Verified at 1440px and 390px in headless Chrome — auth,
+  workspace, answer with citations, documents drawer, mobile sidebar — with
+  zero runtime errors. `docs/ui-*.png` refreshed.
 - **2026-12-04** — follow-up context. Retrieval used to run on the raw
   follow-up text while memory was only loaded *after* retrieval, so a question
   like "how many of those are worth 4 credits?" matched every programme. A new

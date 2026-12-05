@@ -1,8 +1,15 @@
 import { useState, type FormEvent } from "react";
 
+import { ArrowRight, Check, Mark } from "./Icons";
 import { supabase } from "../lib/supabase";
 
 type Mode = "choice" | "email" | "sent";
+
+const FEATURES = [
+  { label: "Citations verified", accent: true },
+  { label: "Gmail · Notion · Jira", accent: false },
+  { label: "No signup needed", accent: false },
+];
 
 export default function AuthGate() {
   const [mode, setMode] = useState<Mode>("choice");
@@ -39,39 +46,59 @@ export default function AuthGate() {
   }
 
   return (
-    <div className="flex min-h-full items-center justify-center px-6 py-12">
-      <div className="w-full max-w-md">
+    <div className="relative flex min-h-full items-center justify-center overflow-hidden px-5 py-12">
+      <div
+        aria-hidden
+        className="aurora pointer-events-none absolute left-1/2 top-[-12%] h-[460px] w-[760px] -translate-x-1/2 opacity-90"
+      />
+      <div
+        aria-hidden
+        className="beam pointer-events-none absolute left-1/2 top-[-6%] h-[520px] w-[900px] -translate-x-1/2 opacity-70"
+      />
+
+      <div className="relative w-full max-w-[420px]">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 text-xl text-indigo-300 ring-1 ring-indigo-400/30">
-            ⌘
+          <div className="card-lift mx-auto mb-5 flex h-11 w-11 items-center justify-center rounded-xl bg-white text-black shadow-[0_0_0_1px_rgba(255,255,255,0.15),0_12px_30px_-10px_rgba(255,255,255,0.25)]">
+            <Mark className="h-6 w-6" />
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-white">
-            Atlas
+          <p className="font-mono text-[9px] uppercase tracking-[0.24em] text-neutral-600">
+            agentic rag
+          </p>
+          <h1 className="mt-3 text-[30px] font-semibold leading-[1.1] tracking-[-0.03em] text-white">
+            Ask your workspace <span className="text-gradient">anything.</span>
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-slate-400">
-            Ask questions across Gmail, Notion and Jira. Every claim comes back
-            with a citation that the server has verified — invented sources are
-            rejected.
+          <p className="mx-auto mt-3 max-w-[340px] text-[13px] leading-relaxed text-neutral-500">
+            Answers grounded in Gmail, Notion and Jira — with citations the
+            server verifies. Invented sources are rejected.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-slate-900/60 p-6 shadow-xl shadow-black/30 backdrop-blur">
+        <div className="card-lift relative rounded-2xl border border-line bg-surface/70 p-5 backdrop-blur-xl">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-14 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent"
+          />
           {mode === "choice" && (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <button
                 onClick={startGuest}
                 disabled={busy}
-                className="w-full rounded-xl bg-indigo-500 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-60"
+                className="group flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-[13px] font-medium text-black transition hover:bg-neutral-200 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
               >
                 {busy ? "Starting a session…" : "Try the demo — no signup"}
+                {!busy && (
+                  <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
+                )}
               </button>
+
               <button
                 onClick={() => setMode("email")}
-                className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm font-medium text-slate-200 transition hover:bg-white/10"
+                className="w-full rounded-xl border border-line bg-transparent px-4 py-3 text-[13px] font-medium text-neutral-300 transition hover:border-neutral-700 hover:bg-white/[0.03] hover:text-white"
               >
                 Sign in with email
               </button>
-              <p className="pt-2 text-center text-xs leading-relaxed text-slate-500">
+
+              <p className="pt-2 text-center text-[11px] leading-relaxed text-neutral-600">
                 A guest session is a real, signed-in Supabase user. Your threads
                 stay private to it; adding an email later keeps your history.
               </p>
@@ -80,7 +107,10 @@ export default function AuthGate() {
 
           {mode === "email" && (
             <form onSubmit={sendLink} className="space-y-3">
-              <label className="block text-sm font-medium text-slate-300" htmlFor="email">
+              <label
+                className="block font-mono text-[9px] uppercase tracking-[0.16em] text-neutral-500"
+                htmlFor="email"
+              >
                 Email address
               </label>
               <input
@@ -91,19 +121,19 @@ export default function AuthGate() {
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder="you@example.com"
-                className="w-full rounded-xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-indigo-400/60"
+                className="w-full rounded-xl border border-line bg-black/40 px-4 py-3 text-sm text-neutral-100 outline-none transition placeholder:text-neutral-600 focus:border-neutral-600 focus:ring-2 focus:ring-white/5"
               />
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full rounded-xl bg-indigo-500 px-4 py-3 text-sm font-medium text-white transition hover:bg-indigo-400 disabled:opacity-60"
+                className="w-full rounded-xl bg-white px-4 py-3 text-[13px] font-medium text-black transition hover:bg-neutral-200 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500"
               >
                 {busy ? "Sending…" : "Send magic link"}
               </button>
               <button
                 type="button"
                 onClick={() => setMode("choice")}
-                className="w-full rounded-xl px-4 py-2 text-xs text-slate-400 transition hover:text-slate-200"
+                className="w-full rounded-xl px-4 py-2 text-[11px] text-neutral-500 transition hover:text-neutral-200"
               >
                 Back
               </button>
@@ -112,17 +142,20 @@ export default function AuthGate() {
 
           {mode === "sent" && (
             <div className="space-y-3 text-center">
-              <p className="text-sm text-slate-300">
+              <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-full border border-emerald-400/20 bg-emerald-500/10 text-emerald-400">
+                <Check className="h-4 w-4" />
+              </div>
+              <p className="text-sm text-neutral-300">
                 Check <span className="font-medium text-white">{email}</span> for
                 a sign-in link.
               </p>
-              <p className="text-xs text-slate-500">
-                Supabase's free email service is rate-limited. If nothing arrives,
-                use the guest option.
+              <p className="text-[11px] leading-relaxed text-neutral-600">
+                Supabase's free email service is rate-limited. If nothing
+                arrives, use the guest option.
               </p>
               <button
                 onClick={() => setMode("choice")}
-                className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs text-slate-300 transition hover:bg-white/10"
+                className="w-full rounded-xl border border-line bg-transparent px-4 py-2 text-[11px] text-neutral-300 transition hover:border-neutral-700 hover:bg-white/[0.03]"
               >
                 Back
               </button>
@@ -130,13 +163,31 @@ export default function AuthGate() {
           )}
 
           {error && (
-            <p className="mt-4 rounded-lg border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-200">
+            <p className="mt-4 rounded-lg border border-rose-500/20 bg-rose-500/[0.06] px-3 py-2 text-[11px] leading-relaxed text-rose-200">
               {error}
             </p>
           )}
         </div>
 
-        <p className="mt-6 text-center text-xs text-slate-600">
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {FEATURES.map((feature) => (
+            <div
+              key={feature.label}
+              className="rounded-lg border border-line/70 bg-surface/40 px-2 py-2.5 text-center"
+            >
+              <Check
+                className={`mx-auto h-3 w-3 ${
+                  feature.accent ? "text-emerald-400" : "text-neutral-600"
+                }`}
+              />
+              <p className="mt-1.5 text-[9px] leading-tight text-neutral-600">
+                {feature.label}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <p className="mt-5 text-center text-[10px] leading-relaxed text-neutral-600">
           Demo data is fictional. Free-tier model inputs may be used to improve
           the provider's products.
         </p>

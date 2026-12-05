@@ -5,6 +5,7 @@ import AuthGate from "./components/AuthGate";
 import Chat, { type StreamingState } from "./components/Chat";
 import Composer from "./components/Composer";
 import DocumentsPanel from "./components/DocumentsPanel";
+import { ChevronRight, Menu, Mark } from "./components/Icons";
 import MemoryPanel from "./components/MemoryPanel";
 import Sidebar from "./components/Sidebar";
 import SourcesPanel from "./components/SourcesPanel";
@@ -43,8 +44,13 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-slate-500">
-        Loading…
+      <div className="flex h-full flex-col items-center justify-center gap-4 bg-canvas">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-black">
+          <Mark className="h-5 w-5" />
+        </div>
+        <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-neutral-600">
+          Loading workspace
+        </p>
       </div>
     );
   }
@@ -62,6 +68,7 @@ function Workspace({ session }: { session: Session }) {
   const [activeMarker, setActiveMarker] = useState<number | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
   const [documentsRetrieved, setDocumentsRetrieved] = useState<number | null>(null);
 
@@ -85,6 +92,7 @@ function Workspace({ session }: { session: Session }) {
     setError(null);
     setActiveMarker(null);
     setDocumentsRetrieved(null);
+    setSidebarOpen(false);
     try {
       const thread = await getThread(id);
       setMessages(thread.messages);
@@ -93,13 +101,25 @@ function Workspace({ session }: { session: Session }) {
     }
   }
 
-  function newThread() {
+  const newThread = useCallback(() => {
     setActiveId(null);
     setMessages([]);
     setError(null);
     setActiveMarker(null);
     setDocumentsRetrieved(null);
-  }
+    setSidebarOpen(false);
+  }, []);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        newThread();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [newThread]);
 
   async function removeThread(id: string) {
     try {
@@ -179,48 +199,90 @@ function Workspace({ session }: { session: Session }) {
   const isAnonymous = session.user.is_anonymous === true;
 
   return (
-    <div className="flex h-full overflow-hidden bg-slate-950">
+    <div className="relative flex h-full overflow-hidden">
       <Sidebar
         threads={threads}
         activeId={activeId}
         email={email}
         isAnonymous={isAnonymous}
         backendOk={backendOk}
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
         onSelect={(id) => void selectThread(id)}
         onNew={newThread}
         onDelete={(id) => void removeThread(id)}
-        onOpenMemory={() => setMemoryOpen(true)}
-        onOpenDocuments={() => setDocumentsOpen(true)}
+        onOpenMemory={() => {
+          setSidebarOpen(false);
+          setMemoryOpen(true);
+        }}
+        onOpenDocuments={() => {
+          setSidebarOpen(false);
+          setDocumentsOpen(true);
+        }}
         onSignOut={() => void supabase.auth.signOut()}
       />
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-3 border-b border-white/10 px-5 py-3">
-          <span className="text-sm text-indigo-300 md:hidden">⌘</span>
-          <h1 className="min-w-0 flex-1 truncate text-sm font-medium text-slate-300">
-            {title}
-          </h1>
+      <main className="relative flex min-w-0 flex-1 flex-col">
+        <header className="z-20 flex h-14 shrink-0 items-center gap-2 border-b border-line/80 bg-canvas/60 px-3 backdrop-blur-xl sm:px-5">
           <button
-            onClick={newThread}
-            className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-white/5 hover:text-slate-200 md:hidden"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open conversations"
+            className="rounded-lg p-2 text-neutral-400 transition hover:bg-white/5 hover:text-white md:hidden"
           >
-            New
+            <Menu className="h-4.5 w-4.5" />
           </button>
-          <button
-            onClick={() => setMemoryOpen(true)}
-            className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-white/5 hover:text-slate-200 md:hidden"
-          >
-            Memory
-          </button>
-          <button
-            onClick={() => setDocumentsOpen(true)}
-            className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-400 transition hover:bg-white/5 hover:text-slate-200 md:hidden"
-          >
-            Docs
-          </button>
-          <span className="hidden text-[11px] text-slate-600 md:block">
-            every claim is cited
-          </span>
+
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="hidden font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-600 sm:block">
+              Workspace
+            </span>
+            <ChevronRight className="hidden h-3 w-3 text-neutral-700 sm:block" />
+            <h1 className="min-w-0 truncate text-[13px] font-medium text-neutral-200">
+              {title}
+            </h1>
+          </div>
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <span
+              title={backendOk ? "API and database reachable" : "API unreachable"}
+              className="hidden items-center gap-1.5 rounded-full border border-line bg-surface/70 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-neutral-500 sm:flex"
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  backendOk === null
+                    ? "bg-neutral-600"
+                    : backendOk
+                      ? "bg-emerald-400"
+                      : "bg-rose-400"
+                }`}
+              />
+              {backendOk === null ? "checking" : backendOk ? "api live" : "api down"}
+            </span>
+
+            <button
+              onClick={newThread}
+              className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-neutral-300 transition hover:border-neutral-700 hover:bg-raised hover:text-white md:hidden"
+            >
+              New
+            </button>
+            <button
+              onClick={() => setDocumentsOpen(true)}
+              className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-neutral-300 transition hover:border-neutral-700 hover:bg-raised hover:text-white md:hidden"
+            >
+              Docs
+            </button>
+            <button
+              onClick={() => setMemoryOpen(true)}
+              className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-neutral-300 transition hover:border-neutral-700 hover:bg-raised hover:text-white md:hidden"
+            >
+              Memory
+            </button>
+
+            <span className="hidden items-center gap-1.5 pl-1 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-700 lg:flex">
+              <span className="h-1 w-1 rounded-full bg-neutral-700" />
+              every claim cited
+            </span>
+          </div>
         </header>
 
         <Chat
@@ -232,7 +294,11 @@ function Workspace({ session }: { session: Session }) {
           onExample={(question) => void ask(question)}
         />
 
-        <Composer onSend={(question) => void ask(question)} disabled={streaming !== null} />
+        <Composer
+          onSend={(question) => void ask(question)}
+          onAttach={() => setDocumentsOpen(true)}
+          disabled={streaming !== null}
+        />
       </main>
 
       <SourcesPanel

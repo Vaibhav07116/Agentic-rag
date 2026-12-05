@@ -1,6 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import CitationText from "./CitationText";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Check,
+  Copy,
+  Mark,
+} from "./Icons";
 import type { Message, Source } from "../lib/types";
 
 export interface StreamingState {
@@ -20,10 +27,21 @@ interface Props {
 }
 
 const EXAMPLES = [
-  "When is the Atlas cutover, and what could delay it?",
-  "What is blocking ATLAS-142?",
-  "What did the cutover rehearsal find?",
+  {
+    tag: "Timeline",
+    question: "When is the Atlas cutover, and what could delay it?",
+  },
+  {
+    tag: "Blocker",
+    question: "What is blocking ATLAS-142?",
+  },
+  {
+    tag: "Findings",
+    question: "What did the cutover rehearsal find?",
+  },
 ];
+
+const SOURCE_FAMILIES = ["Gmail", "Notion", "Jira", "Uploads"];
 
 export default function Chat({
   messages,
@@ -34,6 +52,7 @@ export default function Chat({
   onExample,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -41,116 +60,204 @@ export default function Chat({
 
   const empty = messages.length === 0 && !streaming;
 
+  async function copyMessage(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1600);
+    } catch {
+      // Clipboard access can be denied; the answer is still on screen.
+    }
+  }
+
   return (
-    <div ref={scroller} className="flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-3xl px-5 py-8">
+    <div ref={scroller} className="relative flex-1 overflow-y-auto overflow-x-hidden">
+      <div className="mx-auto w-full max-w-[760px] px-5 pb-10 pt-8 md:px-8">
         {empty && (
-          <div className="animate-fade-up pt-10 text-center">
-            <h2 className="text-xl font-semibold text-white">
-              Ask the demo workspace
-            </h2>
-            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-400">
-              Thirteen fictional documents from Gmail, Notion, Jira and notes are
-              indexed. Answers cite them, and the server rejects citations the
-              model invents.
-            </p>
-            <div className="mt-6 space-y-2">
+          <div className="relative pb-6 pt-6 text-center md:pt-16">
+            <div
+              aria-hidden
+              className="aurora pointer-events-none absolute left-1/2 top-4 h-64 w-[560px] -translate-x-1/2 opacity-90"
+            />
+            <div
+              aria-hidden
+              className="beam pointer-events-none absolute left-1/2 top-0 h-[380px] w-[820px] -translate-x-1/2 opacity-70"
+            />
+
+            <div className="relative">
+              <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/70 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400 backdrop-blur">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]" />
+                13 sources indexed
+              </span>
+
+              <h2 className="mx-auto mt-6 max-w-2xl text-[34px] font-semibold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl">
+                Ask the demo workspace{" "}
+                <span className="text-gradient">anything.</span>
+              </h2>
+
+              <p className="mx-auto mt-4 max-w-lg text-[14px] leading-relaxed text-neutral-500">
+                Thirteen fictional documents from Gmail, Notion, Jira and notes
+                are indexed. Every answer cites what it used — and the server
+                rejects citations the model invents.
+              </p>
+            </div>
+
+            <div className="relative mx-auto mt-9 grid max-w-2xl gap-2 sm:grid-cols-3">
               {EXAMPLES.map((example) => (
                 <button
-                  key={example}
-                  onClick={() => onExample(example)}
-                  className="mx-auto block w-full max-w-md rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3 text-left text-sm text-slate-300 transition hover:border-indigo-400/40 hover:bg-slate-900"
+                  key={example.question}
+                  onClick={() => onExample(example.question)}
+                  className="card-lift group relative overflow-hidden rounded-xl border border-line bg-surface/60 p-3.5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-neutral-700 hover:bg-surface"
                 >
-                  {example}
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-x-0 -top-16 h-24 bg-[radial-gradient(50%_100%_at_50%_100%,rgba(255,255,255,0.10),transparent)] opacity-0 transition group-hover:opacity-100"
+                  />
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-neutral-600">
+                      {example.tag}
+                    </span>
+                    <ArrowUpRight className="h-3.5 w-3.5 text-neutral-700 transition group-hover:text-neutral-300" />
+                  </div>
+                  <p className="mt-3 text-[12.5px] leading-snug text-neutral-400 transition group-hover:text-neutral-200">
+                    {example.question}
+                  </p>
                 </button>
+              ))}
+            </div>
+
+            <div className="relative mt-6 flex flex-wrap items-center justify-center gap-1.5">
+              {SOURCE_FAMILIES.map((family) => (
+                <span
+                  key={family}
+                  className="rounded-full border border-line/70 bg-surface/40 px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider text-neutral-600"
+                >
+                  {family}
+                </span>
               ))}
             </div>
           </div>
         )}
 
-        <div className="space-y-6">
-          {messages.map((message, index) =>
-            message.role === "user" ? (
-              <div key={message.id ?? index} className="flex justify-end">
-                <div className="max-w-[85%] rounded-2xl rounded-br-md bg-indigo-500/15 px-4 py-2.5 text-[15px] leading-6 text-indigo-100 ring-1 ring-indigo-400/20">
-                  {message.content}
+        <div className="space-y-8">
+          {messages.map((message, index) => {
+            const key = message.id ?? String(index);
+            if (message.role === "user") {
+              return (
+                <div key={key} className="animate-fade-up flex justify-end">
+                  <div className="max-w-[85%] rounded-2xl rounded-br-md border border-line bg-raised px-4 py-2.5 text-[14.5px] leading-6 text-neutral-100">
+                    {message.content}
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div key={message.id ?? index} className="animate-fade-up">
-                <div className="mb-1.5 flex items-center gap-2">
-                  <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              );
+            }
+
+            return (
+              <div key={key} className="group/message animate-fade-up">
+                <div className="mb-2 flex items-center gap-2">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white text-black">
+                    <Mark className="h-3 w-3" />
+                  </span>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500">
                     Atlas
                   </span>
                   {message.insufficient ? (
                     <span
                       title="The retrieved evidence did not answer this question, so the system refused rather than guess."
-                      className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300 ring-1 ring-amber-400/20"
+                      className="rounded border border-amber-400/20 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-300"
                     >
                       no supporting evidence
                     </span>
                   ) : (
                     typeof message.confidence === "number" &&
                     message.confidence > 0 && (
-                      <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-slate-500">
+                      <span className="rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-neutral-500">
                         confidence {message.confidence.toFixed(2)}
                       </span>
                     )
                   )}
+                  <button
+                    onClick={() => void copyMessage(key, message.content)}
+                    aria-label="Copy answer"
+                    title="Copy answer"
+                    className="ml-auto rounded-md p-1 text-neutral-600 opacity-0 transition hover:bg-white/5 hover:text-neutral-300 group-hover/message:opacity-100"
+                  >
+                    {copied === key ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                  </button>
                 </div>
-                <CitationText
-                  text={message.content}
-                  refs={message.citations}
-                  activeMarker={activeMarker}
-                  onCite={onCite}
-                />
+                <div className="pl-7">
+                  <CitationText
+                    text={message.content}
+                    refs={message.citations}
+                    activeMarker={activeMarker}
+                    onCite={onCite}
+                  />
+                </div>
               </div>
-            ),
-          )}
+            );
+          })}
 
           {streaming && (
             <div className="animate-fade-up">
-              <div className="mb-1.5 flex items-center gap-2">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+              <div className="mb-2 flex items-center gap-2">
+                <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white text-black">
+                  <Mark className="h-3 w-3" />
+                </span>
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500">
                   Atlas
                 </span>
                 {streaming.status === "retrieving" && (
-                  <span className="text-[11px] text-slate-500">
-                    searching {streaming.tools.length ? streaming.tools.join(", ") : "the workspace"}…
+                  <span className="font-mono text-[10px] text-neutral-600">
+                    searching{" "}
+                    {streaming.tools.length ? streaming.tools.join(", ") : "the workspace"}…
                   </span>
                 )}
                 {streaming.status === "writing" && streaming.sources.length > 0 && (
-                  <span className="text-[11px] text-slate-500">
+                  <span className="font-mono text-[10px] text-neutral-600">
                     reading {streaming.sources.length} sources
                   </span>
                 )}
               </div>
 
-              {streaming.status === "retrieving" && !streaming.answer && (
-                <div className="flex items-center gap-2 py-1">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-400" />
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-400 [animation-delay:150ms]" />
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-400 [animation-delay:300ms]" />
-                </div>
-              )}
+              <div className="pl-7">
+                {streaming.status === "retrieving" && !streaming.answer && (
+                  <div className="space-y-2.5 py-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="dot-pulse h-1 w-1 rounded-full bg-neutral-400" />
+                      <span className="dot-pulse h-1 w-1 rounded-full bg-neutral-400 [animation-delay:150ms]" />
+                      <span className="dot-pulse h-1 w-1 rounded-full bg-neutral-400 [animation-delay:300ms]" />
+                      <span className="ml-1 font-mono text-[10px] uppercase tracking-wider text-neutral-600">
+                        retrieving evidence
+                      </span>
+                    </div>
+                    <div className="shimmer h-3 w-4/5 rounded-full" />
+                    <div className="shimmer h-3 w-3/5 rounded-full" />
+                  </div>
+                )}
 
-              {streaming.answer && (
-                <>
-                  <CitationText
-                    text={streaming.answer}
-                    refs={streaming.sources}
-                    activeMarker={activeMarker}
-                    onCite={onCite}
-                  />
-                  <span className="caret h-4 bg-indigo-400" />
-                </>
-              )}
+                {streaming.answer && (
+                  <>
+                    <CitationText
+                      text={streaming.answer}
+                      refs={streaming.sources}
+                      activeMarker={activeMarker}
+                      onCite={onCite}
+                    />
+                    <span className="caret h-4 bg-neutral-300" />
+                  </>
+                )}
+              </div>
             </div>
           )}
 
           {error && (
-            <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm leading-relaxed text-rose-200">
-              {error}
+            <div className="flex gap-3 rounded-xl border border-rose-500/20 bg-rose-500/[0.06] px-4 py-3">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <p className="text-[13px] leading-relaxed text-rose-200">{error}</p>
             </div>
           )}
         </div>

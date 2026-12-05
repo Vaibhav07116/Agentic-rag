@@ -1,7 +1,17 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", Menlo,
+    monospace;
+
+  --color-canvas: #000000;
+  --color-panel: #050505;
+  --color-surface: #0a0a0a;
+  --color-raised: #111111;
+  --color-line: #1c1c1c;
+  --color-line-soft: #141414;
 }
 
 html,
@@ -12,21 +22,123 @@ body,
 
 body {
   margin: 0;
-  background-color: #020617;
-  color: #e2e8f0;
+  background-color: #000;
+  color: #ededed;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* A thin, unobtrusive scrollbar in the dark theme. */
+#root {
+  background-image:
+    radial-gradient(
+      70% 45% at 50% -12%,
+      rgba(255, 255, 255, 0.07),
+      transparent 70%
+    ),
+    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    56px 56px,
+    56px 56px;
+  background-position: center top;
+}
+
+::selection {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
 * {
   scrollbar-width: thin;
-  scrollbar-color: #334155 transparent;
+  scrollbar-color: #262626 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #262626;
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* The wordmark treatment used in the hero and auth screen. */
+.text-gradient {
+  background: linear-gradient(180deg, #ffffff 0%, #8f8f8f 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* A very soft light source behind hero content. */
+.aurora {
+  background:
+    radial-gradient(45% 65% at 22% 28%, rgba(255, 255, 255, 0.16), transparent 70%),
+    radial-gradient(40% 60% at 80% 18%, rgba(255, 255, 255, 0.11), transparent 70%),
+    radial-gradient(55% 65% at 50% 100%, rgba(255, 255, 255, 0.07), transparent 70%);
+  filter: blur(52px);
+  animation: drift 18s ease-in-out infinite alternate;
+}
+
+@keyframes drift {
+  from {
+    transform: translate3d(-1.5%, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(1.5%, 2%, 0) scale(1.06);
+  }
+}
+
+/* A thin beam of light falling from the top edge. */
+.beam {
+  background: conic-gradient(
+    from 180deg at 50% 0%,
+    transparent 42%,
+    rgba(255, 255, 255, 0.07) 50%,
+    transparent 58%
+  );
+  filter: blur(28px);
+}
+
+/* Hairline "lift" for cards: a faint top highlight. */
+.card-lift {
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.04),
+    0 1px 0 0 rgba(0, 0, 0, 0.6);
+}
+
+/* Shimmer block used while evidence is being fetched. */
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    #141414 20%,
+    #232323 40%,
+    #141414 60%
+  );
+  background-size: 300% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
 }
 
 @keyframes fade-up {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -35,7 +147,22 @@ body {
 }
 
 .animate-fade-up {
-  animation: fade-up 180ms ease-out;
+  animation: fade-up 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0.5;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes blink {
@@ -44,12 +171,49 @@ body {
     opacity: 1;
   }
   50% {
-    opacity: 0.2;
+    opacity: 0.15;
   }
 }
 
 .caret {
   display: inline-block;
-  width: 0.5ch;
-  animation: blink 1s step-end infinite;
+  width: 0.55ch;
+  animation: blink 1.05s step-end infinite;
+}
+
+@keyframes pulse-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.dot-pulse {
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
