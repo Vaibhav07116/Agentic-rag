@@ -30,18 +30,12 @@ body {
 }
 
 #root {
-  background-image:
-    radial-gradient(
-      70% 45% at 50% -12%,
-      rgba(255, 255, 255, 0.07),
-      transparent 70%
-    ),
-    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
-  background-size:
-    100% 100%,
-    56px 56px,
-    56px 56px;
+  /* The grid is a canvas (GravityGrid) so it can bend with the pointer. */
+  background-image: radial-gradient(
+    70% 45% at 50% -12%,
+    rgba(255, 255, 255, 0.07),
+    transparent 70%
+  );
   background-position: center top;
 }
 
@@ -148,6 +142,39 @@ body {
 
 .animate-fade-up {
   animation: fade-up 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Staged reveal for the empty-state hero: each word lifts out of a blur. */
+.hero-word {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(18px);
+  filter: blur(10px);
+  animation: hero-word 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes hero-word {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.hero-fade {
+  opacity: 0;
+  animation: hero-fade 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes hero-fade {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes slide-in {

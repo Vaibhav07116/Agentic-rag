@@ -78,6 +78,19 @@ export type StreamEvent =
   | { type: "done"; result: AskResult }
   | { type: "error"; message: string };
 
+export interface GmailStatus {
+  connected: boolean;
+  account_email: string | null;
+  scopes: string[];
+  connected_at: string | null;
+  updated_at: string | null;
+  can_connect: boolean;
+  reason: string | null;
+  oauth_configured: boolean;
+  sensitive_llm_configured: boolean;
+  read_only_scope: string;
+}
+
 export interface Health {
   ok: boolean;
   version: string;

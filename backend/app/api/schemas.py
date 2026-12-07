@@ -34,6 +34,10 @@ class DocumentCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     content: str = Field(min_length=1, max_length=200_000)
     source: str = Field(default="upload", max_length=50)
+    thread_id: uuid.UUID | None = Field(
+        default=None,
+        description="Conversation that owns this file. Omit to create one.",
+    )
 
 
 class HealthResponse(BaseModel):

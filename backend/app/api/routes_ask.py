@@ -82,6 +82,15 @@ def ask(
         thread = repository.create_thread(user.id, title=_title(payload.question))
 
     thread_id = uuid.UUID(thread["id"])
+
+    # A file uploaded before the first question creates the conversation with
+    # the default title. The first real question gives it a useful name, and
+    # the stream's opening event carries the new title to the sidebar.
+    if thread["title"] == "New conversation":
+        title = _title(payload.question)
+        if repository.rename_thread(user.id, thread_id, title):
+            thread["title"] = title
+
     orchestrator = build_orchestrator(user.id, thread_id)
 
     def events():

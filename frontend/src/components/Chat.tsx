@@ -91,18 +91,34 @@ export default function Chat({
               </span>
 
               <h2 className="mx-auto mt-6 max-w-2xl text-[34px] font-semibold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl">
-                Ask the demo workspace{" "}
-                <span className="text-gradient">anything.</span>
+                {["Ask", "your", "documents", "anything."].map(
+                  (word, index) => (
+                    <span
+                      key={word}
+                      className={`hero-word ${
+                        index >= 3 ? "text-gradient" : ""
+                      }`}
+                      style={{ animationDelay: `${120 + index * 90}ms` }}
+                    >
+                      {word}
+                      {index < 3 ? "\u00A0" : ""}
+                    </span>
+                  ),
+                )}
               </h2>
 
-              <p className="mx-auto mt-4 max-w-lg text-[14px] leading-relaxed text-neutral-500">
-                Thirteen fictional documents from Gmail, Notion, Jira and notes
-                are indexed. Every answer cites what it used — and the server
-                rejects citations the model invents.
+              <p
+                className="hero-fade mx-auto mt-4 max-w-lg text-balance text-[14px] leading-relaxed text-neutral-500"
+                style={{ animationDelay: "560ms" }}
+              >
+                Search, understand, and discover insights from all your files.
               </p>
             </div>
 
-            <div className="relative mx-auto mt-9 grid max-w-2xl gap-2 sm:grid-cols-3">
+            <div
+              className="hero-fade relative mx-auto mt-9 grid max-w-2xl gap-2 sm:grid-cols-3"
+              style={{ animationDelay: "780ms" }}
+            >
               {EXAMPLES.map((example) => (
                 <button
                   key={example.question}
@@ -126,7 +142,10 @@ export default function Chat({
               ))}
             </div>
 
-            <div className="relative mt-6 flex flex-wrap items-center justify-center gap-1.5">
+            <div
+              className="hero-fade relative mt-6 flex flex-wrap items-center justify-center gap-1.5"
+              style={{ animationDelay: "920ms" }}
+            >
               {SOURCE_FAMILIES.map((family) => (
                 <span
                   key={family}

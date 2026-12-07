@@ -7,7 +7,10 @@ import type { DocumentSummary } from "../lib/types";
 
 interface Props {
   open: boolean;
+  threadId: string | null;
   onClose: () => void;
+  onThreadCreated: (threadId: string) => void;
+  onChanged?: (threadId: string) => void;
 }
 
 const MAX_CONTENT = 200_000;
@@ -15,7 +18,13 @@ const MAX_CONTENT = 200_000;
 const FIELD =
   "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-neutral-100 outline-none transition placeholder:text-neutral-600 focus:border-neutral-600 focus:ring-2 focus:ring-white/5";
 
-export default function DocumentsPanel({ open, onClose }: Props) {
+export default function DocumentsPanel({
+  open,
+  threadId,
+  onClose,
+  onThreadCreated,
+  onChanged,
+}: Props) {
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -24,23 +33,34 @@ export default function DocumentsPanel({ open, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function refresh() {
+  async function refresh(target: string | null = threadId) {
+    if (!target) {
+      setDocuments([]);
+      return;
+    }
     try {
-      const all = await listDocuments();
+      const all = await listDocuments(target);
       setDocuments(all.filter((document) => !document.shared));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load documents.");
+      setError(cause instanceof Error ? cause.message : "Could not load files.");
     }
   }
 
+  // Clear stale feedback when the drawer opens. Kept separate from the
+  // refresh below so the "Indexed…" notice survives the new thread id that an
+  // upload returns.
   useEffect(() => {
     if (!open) return;
     setError(null);
     setNotice(null);
-    void refresh();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    void refresh(threadId);
     // `refresh` only depends on state setters, which are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, threadId]);
 
   async function pickFile(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0];
@@ -77,17 +97,23 @@ export default function DocumentsPanel({ open, onClose }: Props) {
     const selected = file;
     try {
       const result = selected
-        ? await addPdfDocument(selected, title.trim())
-        : await addDocument(title.trim(), content.trim());
+        ? await addPdfDocument(selected, title.trim(), threadId)
+        : await addDocument(title.trim(), content.trim(), threadId);
+      const startedThread = !threadId;
+      if (startedThread) onThreadCreated(result.thread_id);
       setTitle("");
       setContent("");
       setFile(null);
       setNotice(
         `Indexed ${result.chunks} chunk${result.chunks === 1 ? "" : "s"} from ` +
           `${selected ? selected.name : "your text"}. ` +
+          (startedThread
+            ? "A new conversation was started for it. "
+            : "") +
           "Ask a question and the answer will cite it.",
       );
-      await refresh();
+      await refresh(result.thread_id);
+      onChanged?.(result.thread_id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add the document.");
     } finally {
@@ -100,8 +126,9 @@ export default function DocumentsPanel({ open, onClose }: Props) {
     setError(null);
     setNotice(null);
     try {
-      await deleteDocument(id);
+      await deleteDocument(id, threadId);
       setDocuments((current) => current.filter((document) => document.id !== id));
+      if (threadId) onChanged?.(threadId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not delete the document.");
     } finally {
@@ -117,8 +144,8 @@ export default function DocumentsPanel({ open, onClose }: Props) {
       onClose={onClose}
       closeLabel="Close documents"
       icon={<FileText className="h-4.5 w-4.5" />}
-      title="Your documents"
-      description="Uploads are private to this account and cited like any other source."
+      title="Files in this chat"
+      description="Files are scoped to this conversation and private to your account."
       footer={
         <form onSubmit={save} className="space-y-2">
           <input
@@ -202,7 +229,7 @@ export default function DocumentsPanel({ open, onClose }: Props) {
             }
             className="w-full rounded-lg bg-white px-3 py-2 text-[13px] font-medium text-black transition hover:bg-neutral-200 disabled:cursor-not-allowed disabled:bg-raised disabled:text-neutral-600"
           >
-            {busy ? "Indexing…" : "Add to workspace"}
+            {busy ? "Indexing…" : "Add to this chat"}
           </button>
         </form>
       }
@@ -213,9 +240,10 @@ export default function DocumentsPanel({ open, onClose }: Props) {
             <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface text-neutral-600">
               <FileText className="h-4.5 w-4.5" />
             </div>
-            <p className="mt-3 text-xs text-neutral-600">No documents yet</p>
+            <p className="mt-3 text-xs text-neutral-600">No files in this chat yet</p>
             <p className="mt-1 max-w-[240px] text-[11px] leading-relaxed text-neutral-700">
-              Paste text or pick a .txt, .md or .pdf file below.
+              Paste text or pick a .txt, .md or .pdf file below. It stays scoped
+              to this conversation.
             </p>
           </div>
         )}
@@ -262,8 +290,8 @@ export default function DocumentsPanel({ open, onClose }: Props) {
 
         <div className="pt-3">
           <p className="rounded-lg border border-line/70 bg-surface/40 px-3 py-2 text-[10px] leading-relaxed text-neutral-600">
-            The 13-document demo workspace is always searchable and is not
-            listed here.
+            Files are scoped to this conversation. The 13-document demo
+            workspace is always searchable and is not listed here.
           </p>
         </div>
       </div>

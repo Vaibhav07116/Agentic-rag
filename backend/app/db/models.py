@@ -189,3 +189,54 @@ class UsageCounter(Base):
     )
     day: Mapped[date] = mapped_column(Date)
     count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class OAuthCredential(Base):
+    """An encrypted provider token. One row per (user, provider).
+
+    Only the refresh token is stored, and only in ciphertext. Access tokens are
+    minted per request and kept in memory, never written down. Gmail content is
+    not stored at all: the connector queries the mailbox live.
+    """
+
+    __tablename__ = "oauth_credentials"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("profiles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    provider: Mapped[str] = mapped_column(String(32), primary_key=True)
+    account_email: Mapped[str | None] = mapped_column(String(320))
+    scopes: Mapped[str] = mapped_column(Text)
+    encrypted_refresh_token: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class OAuthState(Base):
+    """A one-time, browser-bound OAuth state.
+
+    `state_hash` and `binding_hash` are SHA-256 digests; the raw values only
+    exist in the authorization URL and the HttpOnly cookie. Binding the state to
+    the browser that started the flow blocks account-linking CSRF: a stolen or
+    forwarded consent link cannot attach someone else's mailbox to the
+    attacker's account.
+    """
+
+    __tablename__ = "oauth_states"
+
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("profiles.id", ondelete="CASCADE"), index=True
+    )
+    binding_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

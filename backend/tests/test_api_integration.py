@@ -17,10 +17,11 @@ from __future__ import annotations
 import json
 import os
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.api import auth as auth_module
 from app.core.config import settings
@@ -30,7 +31,7 @@ from app.core.rag import Document, RAGPipeline
 from app.db import repository
 from app.db.memory_store import NullMemory, ThreadMemory
 from app.db.models import Chunk, Profile
-from app.db.session import session_scope
+from app.db.session import read_session, session_scope
 from app.db.vector_store import PgVectorStore
 from app.main import app
 
@@ -213,3 +214,275 @@ def test_documents_are_ingested_and_listed(client):
     titles = {document["title"] for document in documents}
     assert "Launch checklist" in titles
     assert "Project X status" in titles
+
+
+def test_documents_are_scoped_to_their_thread(client):
+    first = client.post(
+        "/api/documents",
+        json={"title": "Thread A notes", "content": "Only thread A should see this."},
+    ).json()
+    second = client.post(
+        "/api/documents",
+        json={"title": "Thread B notes", "content": "Only thread B should see this."},
+    ).json()
+    assert first["thread_id"] != second["thread_id"]
+
+    in_a = client.get(f"/api/documents?thread_id={first['thread_id']}").json()["documents"]
+    in_b = client.get(f"/api/documents?thread_id={second['thread_id']}").json()["documents"]
+    titles_a = {document["title"] for document in in_a}
+    titles_b = {document["title"] for document in in_b}
+
+    assert "Thread A notes" in titles_a
+    assert "Thread B notes" not in titles_a
+    assert "Thread B notes" in titles_b
+    assert "Thread A notes" not in titles_b
+
+
+def test_deleting_a_thread_removes_its_files(client):
+    created = client.post(
+        "/api/documents",
+        json={"title": "Ephemeral notes", "content": "Deleted with the conversation."},
+    ).json()
+    thread_id = created["thread_id"]
+
+    assert client.delete(f"/api/threads/{thread_id}").status_code == 204
+    remaining = client.get(f"/api/documents?thread_id={thread_id}").json()["documents"]
+    assert remaining == []
+
+
+def test_retrieval_cannot_cross_conversations(client):
+    fake = FakeLLM()
+    thread_a = uuid.uuid4()
+    thread_b = uuid.uuid4()
+
+    store_a = PgVectorStore(
+        fake.embed, user_id=USER_ID, include_demo=False, thread_id=thread_a
+    )
+    store_a.add_documents(
+        [
+            Document(
+                "The zebra migration crosses the Serengeti in July.",
+                metadata={
+                    "source": "upload",
+                    "title": "Zebra notes",
+                    "thread_id": str(thread_a),
+                },
+            )
+        ]
+    )
+
+    from_a = store_a.similarity_search("zebra migration", k=5)
+    assert [document.metadata["title"] for document, _ in from_a] == ["Zebra notes"]
+
+    store_b = PgVectorStore(
+        fake.embed, user_id=USER_ID, include_demo=False, thread_id=thread_b
+    )
+    assert store_b.similarity_search("zebra migration", k=5) == []
+
+
+def test_identical_uploads_belong_to_their_owner(client):
+    other_id = uuid.uuid4()
+    repository.ensure_profile(other_id)
+    fake = FakeLLM()
+    text = "Identical text uploaded by two different guests."
+    thread_a = uuid.uuid4()
+    thread_b = uuid.uuid4()
+
+    store_a = PgVectorStore(
+        fake.embed, user_id=USER_ID, include_demo=False, thread_id=thread_a
+    )
+    store_b = PgVectorStore(
+        fake.embed, user_id=other_id, include_demo=False, thread_id=thread_b
+    )
+    store_a.add_documents(
+        [
+            Document(
+                text,
+                metadata={
+                    "source": "upload",
+                    "title": "Same text",
+                    "thread_id": str(thread_a),
+                },
+            )
+        ]
+    )
+    store_b.add_documents(
+        [
+            Document(
+                text,
+                metadata={
+                    "source": "upload",
+                    "title": "Same text",
+                    "thread_id": str(thread_b),
+                },
+            )
+        ]
+    )
+
+    try:
+        assert store_a.count() == 1
+        assert store_b.count() == 1
+        assert [document.content for document, _ in store_a.similarity_search(text, k=3)] == [text]
+        assert [document.content for document, _ in store_b.similarity_search(text, k=3)] == [text]
+    finally:
+        with session_scope() as session:
+            session.execute(delete(Chunk).where(Chunk.user_id == other_id))
+            session.execute(delete(Profile).where(Profile.id == other_id))
+
+
+def test_deleting_one_owners_upload_keeps_the_other(client):
+    other_id = uuid.uuid4()
+    repository.ensure_profile(other_id)
+    fake = FakeLLM()
+    text = "The shared release checklist for both accounts."
+    thread_a = uuid.uuid4()
+    thread_b = uuid.uuid4()
+
+    store_a = PgVectorStore(
+        fake.embed, user_id=USER_ID, include_demo=False, thread_id=thread_a
+    )
+    store_b = PgVectorStore(
+        fake.embed, user_id=other_id, include_demo=False, thread_id=thread_b
+    )
+    store_a.add_documents(
+        [
+            Document(
+                text,
+                metadata={
+                    "source": "upload",
+                    "title": "Owner A notes",
+                    "doc_id": "doc-a",
+                    "thread_id": str(thread_a),
+                },
+            )
+        ]
+    )
+    store_b.add_documents(
+        [
+            Document(
+                text,
+                metadata={
+                    "source": "upload",
+                    "title": "Owner B notes",
+                    "doc_id": "doc-b",
+                    "thread_id": str(thread_b),
+                },
+            )
+        ]
+    )
+
+    try:
+        assert store_a.delete_document("doc-a") == 1
+        assert store_a.count() == 0
+        assert store_b.count() == 1
+        assert [document.metadata["title"] for document, _ in store_b.similarity_search(text, k=3)] == [
+            "Owner B notes"
+        ]
+    finally:
+        with session_scope() as session:
+            session.execute(delete(Chunk).where(Chunk.user_id == other_id))
+            session.execute(delete(Profile).where(Profile.id == other_id))
+
+
+def test_private_copy_of_demo_text_does_not_touch_the_shared_row(client):
+    fake = FakeLLM()
+    with read_session() as session:
+        demo = session.execute(
+            select(Chunk).where(Chunk.user_id.is_(None)).limit(1)
+        ).scalar_one()
+        demo_id = demo.id
+        demo_meta = dict(demo.meta)
+
+    store = PgVectorStore(fake.embed, user_id=USER_ID, include_demo=False)
+    store.add_documents(
+        [
+            Document(
+                demo.content,
+                metadata={
+                    "source": str(demo_meta.get("source", "")),
+                    "title": "Private copy of a demo document",
+                },
+            )
+        ]
+    )
+
+    with read_session() as session:
+        shared = session.get(Chunk, demo_id)
+        assert shared is not None
+        assert shared.user_id is None
+        assert shared.meta == demo_meta
+
+        private = session.execute(
+            select(Chunk).where(
+                Chunk.user_id == USER_ID,
+                Chunk.meta["title"].astext == "Private copy of a demo document",
+            )
+        ).scalar_one()
+        assert private.id != demo_id
+        assert private.content == demo.content
+
+
+def test_oauth_credential_is_upserted_and_deleted(client):
+    repository.save_oauth_credential(
+        user_id=USER_ID,
+        provider="gmail",
+        account_email="first@example.com",
+        scopes="gmail.readonly",
+        encrypted_token="ciphertext-one",  # noqa: S106
+    )
+    first = repository.get_oauth_credential(USER_ID, "gmail")
+    assert first is not None
+    assert first["account_email"] == "first@example.com"
+    assert first["encrypted_refresh_token"] == "ciphertext-one"  # noqa: S105
+    assert repository.has_oauth_credential(USER_ID, "gmail")
+
+    repository.save_oauth_credential(
+        user_id=USER_ID,
+        provider="gmail",
+        account_email="second@example.com",
+        scopes="gmail.readonly email",
+        encrypted_token="ciphertext-two",  # noqa: S106
+    )
+    second = repository.get_oauth_credential(USER_ID, "gmail")
+    assert second is not None
+    assert second["account_email"] == "second@example.com"
+    assert second["encrypted_refresh_token"] == "ciphertext-two"  # noqa: S105
+
+    assert repository.delete_oauth_credential(USER_ID, "gmail")
+    assert repository.get_oauth_credential(USER_ID, "gmail") is None
+
+
+def test_oauth_state_is_single_use_and_browser_bound(client):
+    state_hash = uuid.uuid4().hex
+    binding_hash = uuid.uuid4().hex
+    repository.create_oauth_state(
+        user_id=USER_ID,
+        state_hash=state_hash,
+        binding_hash=binding_hash,
+        expires_at=datetime.now(UTC) + timedelta(minutes=10),
+    )
+
+    assert repository.consume_oauth_state(
+        state_hash=state_hash, binding_hash=uuid.uuid4().hex
+    ) is None
+    assert repository.consume_oauth_state(
+        state_hash=state_hash, binding_hash=binding_hash
+    ) == USER_ID
+    # Replay.
+    assert repository.consume_oauth_state(
+        state_hash=state_hash, binding_hash=binding_hash
+    ) is None
+
+
+def test_expired_oauth_state_is_rejected(client):
+    state_hash = uuid.uuid4().hex
+    binding_hash = uuid.uuid4().hex
+    repository.create_oauth_state(
+        user_id=USER_ID,
+        state_hash=state_hash,
+        binding_hash=binding_hash,
+        expires_at=datetime.now(UTC) - timedelta(seconds=1),
+    )
+    assert repository.consume_oauth_state(
+        state_hash=state_hash, binding_hash=binding_hash
+    ) is None

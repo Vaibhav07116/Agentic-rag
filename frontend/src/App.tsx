@@ -2,6 +2,7 @@ import type { Session } from "@supabase/supabase-js";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import AuthGate from "./components/AuthGate";
+import GravityGrid from "./components/GravityGrid";
 import { Mark } from "./components/Icons";
 import { supabase } from "./lib/supabase";
 
@@ -39,12 +40,24 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  if (loading) return <Loading label="Loading workspace" />;
-  if (!session) return <AuthGate />;
+  let content;
+  if (loading) {
+    content = <Loading label="Loading workspace" />;
+  } else if (!session) {
+    content = <AuthGate />;
+  } else {
+    content = (
+      <Suspense fallback={<Loading label="Opening workspace" />}>
+        <Workspace session={session} />
+      </Suspense>
+    );
+  }
 
   return (
-    <Suspense fallback={<Loading label="Opening workspace" />}>
-      <Workspace session={session} />
-    </Suspense>
+    <>
+      <GravityGrid />
+      {/* Keeps the app above the fixed mesh, which is a positioned layer. */}
+      <div className="relative z-10 h-full">{content}</div>
+    </>
   );
 }

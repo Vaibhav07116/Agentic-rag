@@ -31,6 +31,7 @@ import logging
 import math
 import os
 import re
+import threading
 import time
 from collections.abc import Iterable, Iterator, Sequence
 from typing import Any
@@ -579,3 +580,45 @@ def get_llm() -> LLMClient:
     if _default_client is None:
         _default_client = LLMClient()
     return _default_client
+
+
+_sensitive_client: LLMClient | None = None
+_sensitive_lock = threading.Lock()
+
+
+def get_sensitive_llm() -> LLMClient:
+    """The no-training provider used whenever real connector data is present.
+
+    Kept as a separate client (and separate fallback-model state file) so that
+    routing a Gmail answer to Groq cannot silently fall back to the demo
+    provider if the sensitive key is missing. `sensitive_llm_configured` gates
+    connection setup for the same reason: it is better to refuse to connect a
+    mailbox than to send its contents somewhere that trains on inputs.
+    """
+    global _sensitive_client
+    if _sensitive_client is None:
+        with _sensitive_lock:
+            if _sensitive_client is None:
+                if not default_settings.sensitive_llm_configured:
+                    raise LLMError(
+                        "No sensitive-data LLM is configured. Set "
+                        "SENSITIVE_LLM_API_KEY (or SENSITIVE_LLM_PRESET=ollama) "
+                        "before connecting Gmail."
+                    )
+                state_path = default_settings.model_state_path
+                if state_path:
+                    state_path = f"{state_path}.sensitive"
+                sensitive = default_settings.model_copy(
+                    update={
+                        "llm_preset": default_settings.sensitive_llm_preset,
+                        "llm_api_key": default_settings.sensitive_llm_api_key,
+                        "llm_model": default_settings.sensitive_llm_model,
+                        "llm_base_url": default_settings.sensitive_llm_base_url,
+                        "llm_fallback_models": default_settings.sensitive_llm_fallback_models,
+                        # Embeddings stay with the demo client; Groq has none.
+                        "embedding_model": "",
+                        "model_state_path": state_path,
+                    }
+                )
+                _sensitive_client = LLMClient(sensitive)
+    return _sensitive_client

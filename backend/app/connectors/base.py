@@ -56,6 +56,25 @@ class SourceItem:
             },
         }
 
+    def to_tool_item(self) -> dict[str, Any]:
+        """Shape `AgenticOrchestrator._collect_evidence` already consumes.
+
+        Tool results are dictionaries, not dataclasses, because they cross a
+        thread boundary (see `_execute_tools`). Keeping the conversion here
+        means a new connector cannot forget a field.
+        """
+        return {
+            "id": self.id,
+            "title": self.title,
+            "content": self.content,
+            "author": self.author,
+            "occurred_at": self.occurred_at,
+            "uri": self.uri,
+            "kind": self.kind,
+            "trust": self.trust,
+            **self.metadata,
+        }
+
 
 @runtime_checkable
 class Connector(Protocol):

@@ -3,6 +3,7 @@ import type {
   AskResult,
   DocumentSummary,
   Fact,
+  GmailStatus,
   Health,
   Message,
   StreamEvent,
@@ -29,9 +30,13 @@ async function authHeaders(): Promise<Record<string, string>> {
   return { Authorization: `Bearer ${token}` };
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function requestAt<T>(
+  base: string,
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
   const isForm = init.body instanceof FormData;
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetch(`${base}${path}`, {
     ...init,
     headers: {
       ...(await authHeaders()),
@@ -57,6 +62,34 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   return (await response.json()) as T;
 }
+
+function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return requestAt<T>(API_URL, path, init);
+}
+
+/**
+ * Integration routes stay on the app's own origin.
+ *
+ * The OAuth state is bound to an HttpOnly cookie. Calling the API's host
+ * directly would make that cookie third-party in dev, and the callback — which
+ * is a top-level navigation — would not send it. Vite proxies this prefix in
+ * development and Vercel rewrites it in production.
+ */
+function sameOrigin<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return requestAt<T>("", path, init);
+}
+
+// ── integrations ─────────────────────────────────────────────────────
+
+export const getGmailStatus = () => sameOrigin<GmailStatus>("/api/integrations/gmail");
+
+export const startGmailConnect = () =>
+  sameOrigin<{ authorize_url: string; expires_in: number }>(
+    "/api/integrations/google/start",
+  );
+
+export const disconnectGmail = () =>
+  sameOrigin<void>("/api/integrations/gmail", { method: "DELETE" });
 
 // ── threads ──────────────────────────────────────────────────────────
 
@@ -91,33 +124,49 @@ export const deleteFact = (key: string) =>
 
 // ── documents ────────────────────────────────────────────────────────
 
-export const listDocuments = () =>
-  request<{ documents: DocumentSummary[] }>("/api/documents").then(
-    (body) => body.documents,
-  );
+export interface DocumentUploadResult {
+  doc_id: string;
+  thread_id: string;
+  title: string;
+  chunks: number;
+  total_chunks: number;
+}
 
-export const addDocument = (title: string, content: string) =>
-  request<{ doc_id: string; title: string; chunks: number; total_chunks: number }>(
-    "/api/documents",
-    {
-      method: "POST",
-      body: JSON.stringify({ title, content, source: "upload" }),
-    },
-  );
+export const listDocuments = (threadId: string) =>
+  request<{ documents: DocumentSummary[] }>(
+    `/api/documents?thread_id=${encodeURIComponent(threadId)}`,
+  ).then((body) => body.documents);
 
-export const addPdfDocument = (file: File, title: string) => {
+export const addDocument = (title: string, content: string, threadId: string | null) =>
+  request<DocumentUploadResult>("/api/documents", {
+    method: "POST",
+    body: JSON.stringify({
+      title,
+      content,
+      source: "upload",
+      thread_id: threadId,
+    }),
+  });
+
+export const addPdfDocument = (file: File, title: string, threadId: string | null) => {
   const form = new FormData();
   form.append("file", file);
   form.append("title", title);
   form.append("source", "upload");
-  return request<{ doc_id: string; title: string; chunks: number; total_chunks: number }>(
-    "/api/documents/pdf",
-    { method: "POST", body: form },
-  );
+  if (threadId) form.append("thread_id", threadId);
+  return request<DocumentUploadResult>("/api/documents/pdf", {
+    method: "POST",
+    body: form,
+  });
 };
 
-export const deleteDocument = (id: string) =>
-  request<void>(`/api/documents/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const deleteDocument = (id: string, threadId: string | null) =>
+  request<void>(
+    `/api/documents/${encodeURIComponent(id)}${
+      threadId ? `?thread_id=${encodeURIComponent(threadId)}` : ""
+    }`,
+    { method: "DELETE" },
+  );
 
 // ── health ───────────────────────────────────────────────────────────
 

@@ -148,12 +148,42 @@ def _mock_jira(query: str, subtasks: list[str]) -> dict[str, Any]:
 
 
 # A registry keeps tool selection and execution in sync: adding a source means
-# adding one entry here, not editing three if/elif chains.
-TOOL_REGISTRY: dict[str, Any] = {
-    "gmail": _mock_gmail,
-    "notion": _mock_notion,
-    "jira": _mock_jira,
+# adding one entry here, not editing three if/elif chains. The description is
+# what the planner LLM sees, so it must say when the source is useful.
+TOOL_REGISTRY: dict[str, dict[str, Any]] = {
+    "gmail": {
+        "description": (
+            "Search the user's Gmail for decisions, discussions, replies and "
+            "action items recorded in email threads."
+        ),
+        "run": _mock_gmail,
+    },
+    "notion": {
+        "description": (
+            "Search Notion pages for documentation, project briefs, plans, "
+            "specifications and written goals."
+        ),
+        "run": _mock_notion,
+    },
+    "jira": {
+        "description": (
+            "Search Jira for issues, tickets, sprint status, blockers, "
+            "deadlines and task progress."
+        ),
+        "run": _mock_jira,
+    },
 }
+
+
+def _describe_tool(name: str, tool: Any) -> str:
+    """The planner-facing description of one enabled source."""
+    entry = TOOL_REGISTRY.get(name)
+    if isinstance(entry, dict) and entry.get("description"):
+        return str(entry["description"])
+    doc = getattr(tool, "__doc__", None)
+    if doc:
+        return doc.strip().splitlines()[0]
+    return f"Search the {name} source."
 
 
 # ── Orchestrator ─────────────────────────────────────────────────────
@@ -243,10 +273,27 @@ class AgenticOrchestrator:
         llm: LLMClient | None = None,
         memory: MemoryManager | None = None,
         rag_pipeline: RAGPipeline | None = None,
+        tool_registry: dict[str, Any] | None = None,
     ):
         self.llm = llm or get_llm()
         self.memory = memory or MemoryManager()
         self._rag_pipeline = rag_pipeline
+        # `None` preserves the historical behaviour: mock tools when explicitly
+        # enabled for tests/dev, otherwise none. A real per-user registry is
+        # passed by `build_orchestrator`.
+        if tool_registry is not None:
+            self.tool_registry = tool_registry
+        elif settings.use_mock_connectors:
+            # Honour the per-source flags even in mock mode: a disabled source
+            # must not appear in the planner's options.
+            enabled = set(settings.enabled_sources)
+            self.tool_registry = {
+                name: entry["run"]
+                for name, entry in TOOL_REGISTRY.items()
+                if name in enabled
+            }
+        else:
+            self.tool_registry = {}
         self.graph = self._build_graph()
 
     @property
@@ -374,10 +421,88 @@ class AgenticOrchestrator:
             }
 
     def _select_tools(self, state: AgentState) -> dict[str, Any]:
-        """Pick the minimum set of sources that can answer the sub-questions."""
-        subtasks = state.get("subtasks") or [state.get("query", "")]
-        enabled = set(settings.enabled_sources) if settings.use_mock_connectors else set()
+        """Pick the minimum set of sources that can answer the sub-questions.
 
+        The planner LLM chooses from the enabled sources only; code validates
+        its answer (unknown or disabled names are dropped, at most four survive)
+        and falls back to keyword matching whenever the planner misbehaves.
+        """
+        subtasks = state.get("subtasks") or [state.get("query", "")]
+        enabled = sorted(self.tool_registry)
+
+        if not enabled:
+            return {
+                "selected_tools": [],
+                "logs": [
+                    "Tool selection: keyword fallback",
+                    "No live connectors configured; answer will cite documents only.",
+                ],
+            }
+
+        chosen: list[str] = []
+        reason = "keyword fallback"
+        try:
+            chosen = self._select_tools_with_llm(subtasks, enabled)
+            if chosen:
+                reason = "llm"
+        except Exception as exc:  # noqa: BLE001 - a bad planner must never break the answer
+            log.warning("Tool planner failed (%s); using keyword fallback", exc)
+
+        if chosen:
+            reasons = dict.fromkeys(chosen, "chosen by the planner LLM")
+        else:
+            chosen, reasons = self._select_tools_by_keywords(subtasks, enabled)
+
+        skipped = sorted(set(enabled) - set(chosen))
+        logs = [
+            f"Tool selection: {reason}",
+            f"Selected sources: {', '.join(chosen) or 'none'}",
+        ]
+        if skipped:
+            logs.append(f"Skipped: {', '.join(skipped)} (no sub-question required them)")
+        return {
+            "selected_tools": chosen,
+            "logs": logs + [f"{s}: {r}" for s, r in reasons.items()],
+        }
+
+    def _select_tools_with_llm(
+        self, subtasks: list[str], enabled: list[str]
+    ) -> list[str]:
+        """Ask the planner to choose sources, returning only valid names."""
+        options = "\n".join(
+            f"- {name}: {_describe_tool(name, self.tool_registry[name])}"
+            for name in enabled
+        )
+        questions = "\n".join(
+            f"{index}. {subtask}" for index, subtask in enumerate(subtasks, 1)
+        )
+        prompt = (
+            "Choose the sources needed to answer the question below. "
+            "Only choose from the enabled sources, use the minimum set, "
+            "and never choose more than four.\n\n"
+            f"Enabled sources:\n{options}\n\n"
+            f"Sub-questions:\n{questions}\n\n"
+            'Return JSON only, in this exact shape: {"sources": ["name"]}'
+        )
+
+        data = self.llm.generate_json(prompt, max_tokens=200)
+        raw = data.get("sources") if isinstance(data, dict) else data
+        if not isinstance(raw, (list, tuple)):
+            raise ValueError("planner did not return a list of sources")
+
+        chosen: list[str] = []
+        for item in raw:
+            name = str(item).strip().lower()
+            if name in enabled and name not in chosen:
+                chosen.append(name)
+        return chosen[:4]
+
+    @staticmethod
+    def _select_tools_by_keywords(
+        subtasks: list[str], enabled: list[str]
+    ) -> tuple[list[str], dict[str, str]]:
+        """Deterministic planner used when the LLM is unavailable or invalid."""
+        allowed = set(enabled)
         keywords = {
             "gmail": {"email", "mail", "thread", "discussion", "decision", "reply", "inbox"},
             "notion": {"document", "doc", "page", "wiki", "plan", "brief", "notes", "spec"},
@@ -392,28 +517,17 @@ class AgenticOrchestrator:
         for subtask in subtasks:
             text = subtask.lower()
             for source, words in keywords.items():
-                if source in enabled and source not in chosen and any(w in text for w in words):
+                if source in allowed and source not in chosen and any(w in text for w in words):
                     chosen.append(source)
                     reasons[source] = f"matched '{next(w for w in words if w in text)}' in a subtask"
 
         # A bare "summarize project X" has no tool keywords but clearly needs
         # all sources. This is the one deliberate case where we fan out fully.
         if not chosen:
-            chosen = [s for s in ("gmail", "notion", "jira") if s in enabled]
+            chosen = [s for s in ("gmail", "notion", "jira") if s in allowed]
             reasons = dict.fromkeys(chosen, "no specific keyword; broad project question")
 
-        skipped = sorted(enabled - set(chosen))
-        logs = [f"Selected sources: {', '.join(chosen) or 'none'}"]
-        if not enabled:
-            logs.append(
-                "No live connectors configured; answer will cite documents only."
-            )
-        if skipped:
-            logs.append(f"Skipped: {', '.join(skipped)} (no sub-question required them)")
-        return {
-            "selected_tools": chosen,
-            "logs": logs + [f"{s}: {r}" for s, r in reasons.items()],
-        }
+        return chosen, reasons
 
     def _execute_tools(self, state: AgentState) -> dict[str, Any]:
         """Run selected tools concurrently; a failure is recorded, not raised."""
@@ -435,9 +549,9 @@ class AgenticOrchestrator:
 
         with ThreadPoolExecutor(max_workers=min(4, len(selected))) as pool:
             futures = {
-                pool.submit(TOOL_REGISTRY[name], query, subtasks): name
+                pool.submit(self.tool_registry[name], query, subtasks): name
                 for name in selected
-                if name in TOOL_REGISTRY
+                if name in self.tool_registry
             }
             for future in as_completed(futures):
                 name = futures[future]

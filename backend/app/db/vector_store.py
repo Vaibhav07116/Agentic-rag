@@ -58,9 +58,16 @@ def _searchable(document: Document) -> str:
     return f"{title}\n{document.content}" if title else document.content
 
 
-def _chunk_id(content: str, source: str) -> str:
-    """Content-addressed id: re-ingesting the same text is idempotent."""
-    return hashlib.sha256(f"{source}\x00{content}".encode()).hexdigest()[:32]
+def _chunk_id(content: str, source: str, owner: str) -> str:
+    """Content-addressed id inside one owner's namespace.
+
+    `id` is the global primary key, so the owner must be part of the hash:
+    without it, two accounts uploading the same text fight over one row and the
+    first uploader's `user_id` wins. Demo rows use "shared"; a private owner is
+    the user id (plus the conversation when known, so the same text can live in
+    two chats).
+    """
+    return hashlib.sha256(f"{owner}\x00{source}\x00{content}".encode()).hexdigest()[:32]
 
 
 def _fit(vector: Sequence[float], dim: int = EMBEDDING_DIM) -> list[float]:
@@ -87,11 +94,13 @@ class PgVectorStore:
         *,
         user_id: uuid.UUID | None = None,
         include_demo: bool = True,
+        thread_id: uuid.UUID | None = None,
         session_factory=None,
     ):
         self.embed = embed_fn
         self.user_id = user_id
         self.include_demo = include_demo
+        self.thread_id = thread_id
         self._session_factory = session_factory or get_session_factory
 
     # ── plumbing ─────────────────────────────────────────────────────
@@ -124,10 +133,22 @@ class PgVectorStore:
         if self.user_id is None:
             return statement.where(Chunk.user_id.is_(None))
         if self.include_demo:
-            return statement.where(
+            statement = statement.where(
                 (Chunk.user_id == self.user_id) | Chunk.user_id.is_(None)
             )
-        return statement.where(Chunk.user_id == self.user_id)
+        else:
+            statement = statement.where(Chunk.user_id == self.user_id)
+
+        # Private uploads belong to one conversation. Demo rows (NULL user_id)
+        # remain shared, but another chat's uploads must never be searchable
+        # here. Legacy rows without a thread_id are excluded until the backfill
+        # script assigns them.
+        if self.thread_id is not None:
+            statement = statement.where(
+                Chunk.user_id.is_(None)
+                | (Chunk.meta["thread_id"].astext == str(self.thread_id))
+            )
+        return statement
 
     # ── writes ───────────────────────────────────────────────────────
 
@@ -142,12 +163,19 @@ class PgVectorStore:
                 f"Embedding count mismatch: {len(embeddings)} vectors for {len(documents)} texts"
             )
 
+        if self.user_id is None:
+            owner = "shared"
+        elif self.thread_id is not None:
+            owner = f"{self.user_id}:{self.thread_id}"
+        else:
+            owner = str(self.user_id)
+
         rows = []
         for document, vector in zip(documents, embeddings, strict=True):
             source = str(document.metadata.get("source", ""))
             rows.append(
                 {
-                    "id": _chunk_id(document.content, source),
+                    "id": _chunk_id(document.content, source, owner),
                     "user_id": self.user_id,
                     "content": document.content,
                     "embedding": _fit(vector),
@@ -173,6 +201,8 @@ class PgVectorStore:
         statement = statement.on_conflict_do_update(
             index_elements=[Chunk.id],
             set_={
+                # `user_id` is deliberately absent: a conflict must never
+                # reassign ownership of a row.
                 "content": statement.excluded.content,
                 "embedding": statement.excluded.embedding,
                 # The column is named "metadata" while the attribute is `meta`,

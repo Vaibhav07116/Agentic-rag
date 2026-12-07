@@ -279,6 +279,85 @@ class Settings(BaseSettings):
         description="JSON file backing long-term memory in local/offline mode.",
     )
 
+    # ── Real connectors: Google OAuth / Gmail ────────────────────────
+    google_client_id: str = Field(
+        default="",
+        description="Google Cloud OAuth 2.0 Web client id. Empty disables Gmail.",
+    )
+    google_client_secret: str = Field(
+        default="",
+        description="Google OAuth client secret. Server-side only; never sent to the browser.",
+    )
+    oauth_redirect_uri: str = Field(
+        default="http://localhost:5173/api/integrations/google/callback",
+        description=(
+            "Must match the Google console exactly. Kept on the frontend origin "
+            "so the OAuth state cookie is first-party (Vite proxy in dev, Vercel "
+            "rewrite in production)."
+        ),
+    )
+    frontend_url: str = Field(
+        default="http://localhost:5173",
+        description="Where the OAuth callback sends the browser back to.",
+    )
+    token_encryption_key: str = Field(
+        default="",
+        description=(
+            "Fernet key used to encrypt provider refresh tokens at rest. Generate: "
+            "python -c \"from cryptography.fernet import Fernet; "
+            "print(Fernet.generate_key().decode())\""
+        ),
+    )
+    oauth_state_ttl_s: int = Field(
+        default=600,
+        ge=60,
+        le=3600,
+        description="How long a Google consent round-trip may take.",
+    )
+    gmail_max_messages: int = Field(
+        default=5,
+        ge=1,
+        le=10,
+        description="Messages fetched per question. Bodies are never persisted.",
+    )
+    gmail_body_chars: int = Field(
+        default=4000,
+        ge=500,
+        le=20000,
+        description="Per-message text cap before it enters the evidence prompt.",
+    )
+    gmail_lookback_days: int = Field(
+        default=365,
+        ge=1,
+        le=3650,
+        description="Default Gmail search window for a question.",
+    )
+
+    # ── Sensitive-data LLM (real connectors) ─────────────────────────
+    # Gmail snippets must not go to a provider that trains on inputs. Any
+    # workspace with a connected mailbox is answered by this client instead of
+    # the demo client. If it is not configured, Gmail refuses to connect.
+    sensitive_llm_preset: Literal["gemini", "groq", "openrouter", "ollama", "custom"] = Field(
+        default="groq",
+        description="Provider for real-connector content. Groq free is the default.",
+    )
+    sensitive_llm_api_key: str = Field(
+        default="",
+        description="API key for the sensitive-data provider. Never the demo key.",
+    )
+    sensitive_llm_model: str = Field(
+        default="",
+        description="Override the sensitive provider's chat model.",
+    )
+    sensitive_llm_base_url: str = Field(
+        default="",
+        description="Override the sensitive provider's base URL.",
+    )
+    sensitive_llm_fallback_models: str = Field(
+        default="",
+        description="Comma-separated fallbacks for the sensitive provider.",
+    )
+
     # ── Tool integrations ────────────────────────────────────────────
     enable_gmail: bool = True
     enable_notion: bool = True
@@ -337,6 +416,24 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.api_cors_origins.split(",") if origin.strip()]
+
+    @property
+    def gmail_oauth_configured(self) -> bool:
+        """Whether the server can start a Google OAuth flow at all."""
+        return bool(
+            self.google_client_id
+            and self.google_client_secret
+            and self.token_encryption_key
+        )
+
+    @property
+    def sensitive_llm_configured(self) -> bool:
+        """The no-training provider used whenever real connector data is present."""
+        return bool(self.sensitive_llm_api_key) or self.sensitive_llm_preset == "ollama"
+
+    @property
+    def oauth_cookie_secure(self) -> bool:
+        return self.app_env == "prod"
 
     @property
     def sqlalchemy_url(self) -> str:

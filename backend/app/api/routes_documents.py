@@ -1,8 +1,10 @@
 """Document ingestion.
 
 A user can upload text or a PDF, which is chunked, embedded and stored under
-their own `user_id`. Those chunks are private: `PgVectorStore._scope` only ever
-returns them to their owner, plus the shared demo workspace.
+their own `user_id`. Those chunks are private to the owner *and* to the
+conversation they were uploaded in: `PgVectorStore._scope` adds a thread filter,
+so another chat cannot retrieve them. The shared demo workspace is the only
+cross-conversation content.
 
 PDFs are parsed server-side with pypdf. Pages without a text layer are OCR'd
 with Tesseract (installed in the Docker image). The browser sends the file, not
@@ -15,8 +17,9 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import CurrentUser, CurrentUserDep
@@ -33,9 +36,36 @@ MAX_PDF_BYTES = 20 * 1024 * 1024
 MAX_PDF_CHARS = 400_000
 
 
-def _ingest_text(*, title: str, content: str, source: str, user_id: uuid.UUID) -> dict:
+def _thread_for_upload(user: CurrentUser, thread_id: uuid.UUID | None) -> uuid.UUID:
+    """Validate the target conversation, or create one for a new chat.
+
+    Uploading before the first question is common: the file picker is how many
+    people start. In that case the upload owns a new thread, and its id is
+    returned so the UI can switch to it and title it on the first question.
+    """
+    if thread_id is not None:
+        if repository.get_thread(user.id, thread_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found.")
+        return thread_id
+    thread = repository.create_thread(user.id)
+    return uuid.UUID(thread["id"])
+
+
+def _ingest_text(
+    *,
+    title: str,
+    content: str,
+    source: str,
+    user_id: uuid.UUID,
+    thread_id: uuid.UUID,
+) -> dict:
     llm = get_llm()
-    store = PgVectorStore(llm.embed, user_id=user_id, include_demo=False)
+    store = PgVectorStore(
+        llm.embed,
+        user_id=user_id,
+        include_demo=False,
+        thread_id=thread_id,
+    )
     pipeline = RAGPipeline(vector_store=store)
 
     # A stable id groups the chunks of one upload, so a document can be listed
@@ -51,11 +81,13 @@ def _ingest_text(*, title: str, content: str, source: str, user_id: uuid.UUID) -
             "uri": "",
             "occurred_at": datetime.now(UTC).isoformat(),
             "uploaded_by": str(user_id),
+            "thread_id": str(thread_id),
         },
     )
     chunks = pipeline.ingest([document])
     return {
         "doc_id": doc_id,
+        "thread_id": str(thread_id),
         "title": title,
         "chunks": chunks,
         "total_chunks": store.count(),
@@ -64,17 +96,28 @@ def _ingest_text(*, title: str, content: str, source: str, user_id: uuid.UUID) -
 
 
 @router.get("")
-def list_documents(user: CurrentUser = CurrentUserDep):
-    return {"documents": repository.document_summaries(user.id)}
+def list_documents(
+    thread_id: Annotated[uuid.UUID | None, Query()] = None,
+    user: CurrentUser = CurrentUserDep,
+):
+    """List uploads for one conversation.
+
+    Without `thread_id` this is the legacy account-wide library view. The chat
+    Files panel always sends the active thread, so one conversation cannot see
+    another's files.
+    """
+    return {"documents": repository.document_summaries(user.id, thread_id)}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def ingest_document(payload: DocumentCreate, user: CurrentUser = CurrentUserDep):
+    thread_id = _thread_for_upload(user, payload.thread_id)
     return _ingest_text(
         title=payload.title,
         content=payload.content,
         source=payload.source,
         user_id=user.id,
+        thread_id=thread_id,
     )
 
 
@@ -83,6 +126,7 @@ async def ingest_pdf(
     file: UploadFile = File(...),  # noqa: B008 - FastAPI dependency default
     title: str = Form(""),
     source: str = Form("upload"),
+    thread_id: Annotated[uuid.UUID | None, Form()] = None,
     user: CurrentUser = CurrentUserDep,
 ):
     filename = (file.filename or "document.pdf").strip()
@@ -118,17 +162,32 @@ async def ingest_pdf(
         )
 
     final_title = (title.strip() or Path(filename).stem)[:200]
+    target_thread = _thread_for_upload(user, thread_id)
     return _ingest_text(
         title=final_title,
         content=content,
         source=(source.strip() or "upload")[:50],
         user_id=user.id,
+        thread_id=target_thread,
     )
 
 
 @router.delete("/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_document(doc_id: str, user: CurrentUser = CurrentUserDep):
-    """Delete one upload. The store scope guarantees it belongs to this user."""
-    store = PgVectorStore(get_llm().embed, user_id=user.id, include_demo=False)
+def delete_document(
+    doc_id: str,
+    thread_id: Annotated[uuid.UUID | None, Query()] = None,
+    user: CurrentUser = CurrentUserDep,
+):
+    """Delete one upload.
+
+    The store scope guarantees it belongs to this user, and the optional thread
+    keeps the delete inside the conversation the UI is showing.
+    """
+    store = PgVectorStore(
+        get_llm().embed,
+        user_id=user.id,
+        include_demo=False,
+        thread_id=thread_id,
+    )
     if store.delete_document(doc_id) == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")

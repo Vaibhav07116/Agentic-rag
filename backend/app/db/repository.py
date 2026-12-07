@@ -10,10 +10,19 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from app.db.models import Chunk, Fact, Message, Profile, Thread, UsageCounter
+from app.db.models import (
+    Chunk,
+    Fact,
+    Message,
+    OAuthCredential,
+    OAuthState,
+    Profile,
+    Thread,
+    UsageCounter,
+)
 from app.db.session import read_session, session_scope
 
 _known_profiles: set[uuid.UUID] = set()
@@ -124,7 +133,36 @@ def get_thread(user_id: uuid.UUID, thread_id: uuid.UUID) -> dict | None:
 
 
 def delete_thread(user_id: uuid.UUID, thread_id: uuid.UUID) -> bool:
-    statement = delete(Thread).where(Thread.id == thread_id, Thread.user_id == user_id)
+    """Delete a conversation and the files that belong to it.
+
+    Files are conversation-scoped, so leaving the chunks behind would keep
+    private text alive after the user deleted the chat. Demo chunks are never
+    touched because they have a NULL user_id and no thread_id.
+    """
+    with session_scope() as session:
+        thread = session.get(Thread, thread_id)
+        if thread is None or thread.user_id != user_id:
+            return False
+        session.execute(
+            delete(Chunk).where(
+                Chunk.user_id == user_id,
+                Chunk.meta["thread_id"].astext == str(thread_id),
+            )
+        )
+        session.delete(thread)
+        return True
+
+
+def rename_thread(user_id: uuid.UUID, thread_id: uuid.UUID, title: str) -> bool:
+    """Rename a thread the user owns. Used when an upload-created chat gets
+    its first question, so the sidebar shows the question rather than
+    "New conversation"."""
+    clean = title.strip()[:200] or "New conversation"
+    statement = (
+        update(Thread)
+        .where(Thread.id == thread_id, Thread.user_id == user_id)
+        .values(title=clean, updated_at=datetime.now(UTC))
+    )
     with session_scope() as session:
         return bool(session.execute(statement).rowcount)
 
@@ -280,13 +318,18 @@ def quota_used(user_id: uuid.UUID) -> int:
 # ── documents (chunk summaries) ──────────────────────────────────────
 
 
-def document_summaries(user_id: uuid.UUID) -> list[dict]:
+def document_summaries(
+    user_id: uuid.UUID, thread_id: uuid.UUID | None = None
+) -> list[dict]:
     """Group chunks into the documents they came from.
 
     The chunk table is the only source of truth, so there is no separate
     documents table to drift out of sync on re-ingest. `doc_id` is written at
     upload time; older rows (the demo workspace) have no id and are therefore
     listed as shared and non-deletable.
+
+    When `thread_id` is given, only that conversation's private uploads are
+    returned. Demo rows are never part of a conversation's file list.
     """
     doc_id = func.coalesce(Chunk.meta["doc_id"].astext, "")
     title = func.coalesce(Chunk.meta["title"].astext, "(untitled)")
@@ -301,10 +344,18 @@ def document_summaries(user_id: uuid.UUID) -> list[dict]:
             func.max(Chunk.created_at).label("added_at"),
             shared.label("shared"),
         )
-        .where((Chunk.user_id == user_id) | Chunk.user_id.is_(None))
         .group_by(doc_id, title, source, Chunk.user_id)
         .order_by(func.max(Chunk.created_at).desc())
     )
+    if thread_id is not None:
+        statement = statement.where(
+            Chunk.user_id == user_id,
+            Chunk.meta["thread_id"].astext == str(thread_id),
+        )
+    else:
+        statement = statement.where(
+            (Chunk.user_id == user_id) | Chunk.user_id.is_(None)
+        )
     with read_session() as session:
         return [
             {
@@ -317,3 +368,120 @@ def document_summaries(user_id: uuid.UUID) -> list[dict]:
             }
             for row in session.execute(statement)
         ]
+
+
+# ── oauth credentials / state ────────────────────────────────────────
+
+
+def save_oauth_credential(
+    *,
+    user_id: uuid.UUID,
+    provider: str,
+    account_email: str | None,
+    scopes: str,
+    encrypted_token: str,
+) -> None:
+    """Insert or replace one connection. The token is already ciphertext."""
+    statement = (
+        insert(OAuthCredential)
+        .values(
+            user_id=user_id,
+            provider=provider,
+            account_email=account_email,
+            scopes=scopes,
+            encrypted_refresh_token=encrypted_token,
+        )
+        .on_conflict_do_update(
+            index_elements=[OAuthCredential.user_id, OAuthCredential.provider],
+            set_={
+                "account_email": account_email,
+                "scopes": scopes,
+                "encrypted_refresh_token": encrypted_token,
+                "updated_at": func.now(),
+            },
+        )
+    )
+    with session_scope() as session:
+        session.execute(statement)
+
+
+def get_oauth_credential(user_id: uuid.UUID, provider: str) -> dict | None:
+    """Server-side only: the returned dict contains the encrypted token."""
+    statement = select(OAuthCredential).where(
+        OAuthCredential.user_id == user_id,
+        OAuthCredential.provider == provider,
+    )
+    with read_session() as session:
+        credential = session.execute(statement).scalar_one_or_none()
+        if credential is None:
+            return None
+        return {
+            "provider": credential.provider,
+            "account_email": credential.account_email,
+            "scopes": credential.scopes,
+            "encrypted_refresh_token": credential.encrypted_refresh_token,
+            "created_at": credential.created_at.isoformat() if credential.created_at else None,
+            "updated_at": credential.updated_at.isoformat() if credential.updated_at else None,
+        }
+
+
+def has_oauth_credential(user_id: uuid.UUID, provider: str) -> bool:
+    statement = select(func.count()).select_from(OAuthCredential).where(
+        OAuthCredential.user_id == user_id,
+        OAuthCredential.provider == provider,
+    )
+    with read_session() as session:
+        return bool(session.execute(statement).scalar_one())
+
+
+def delete_oauth_credential(user_id: uuid.UUID, provider: str) -> bool:
+    statement = delete(OAuthCredential).where(
+        OAuthCredential.user_id == user_id,
+        OAuthCredential.provider == provider,
+    )
+    with session_scope() as session:
+        return bool(session.execute(statement).rowcount)
+
+
+def create_oauth_state(
+    *,
+    user_id: uuid.UUID,
+    state_hash: str,
+    binding_hash: str,
+    expires_at: datetime,
+) -> None:
+    # Opportunistic cleanup keeps the table tiny without a scheduler.
+    with session_scope() as session:
+        session.execute(
+            delete(OAuthState).where(OAuthState.expires_at < datetime.now(UTC))
+        )
+        session.add(
+            OAuthState(
+                state_hash=state_hash,
+                user_id=user_id,
+                binding_hash=binding_hash,
+                expires_at=expires_at,
+            )
+        )
+
+
+def consume_oauth_state(*, state_hash: str, binding_hash: str) -> uuid.UUID | None:
+    """Atomically mark a state used and return its user, or None.
+
+    A wrong binding value, an expired state and a replayed state all return
+    None. The single `UPDATE ... WHERE used_at IS NULL` is what makes replay
+    impossible even under concurrent callbacks.
+    """
+    statement = (
+        update(OAuthState)
+        .where(
+            OAuthState.state_hash == state_hash,
+            OAuthState.binding_hash == binding_hash,
+            OAuthState.used_at.is_(None),
+            OAuthState.expires_at > datetime.now(UTC),
+        )
+        .values(used_at=datetime.now(UTC))
+        .returning(OAuthState.user_id)
+    )
+    with session_scope() as session:
+        return session.execute(statement).scalar_one_or_none()

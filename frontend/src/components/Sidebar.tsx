@@ -3,6 +3,7 @@ import {
   FileText,
   LogOut,
   Mark,
+  Plug,
   Plus,
   Trash,
   X,
@@ -22,6 +23,7 @@ interface Props {
   onDelete: (id: string) => void;
   onOpenMemory: () => void;
   onOpenDocuments: () => void;
+  onOpenConnections: () => void;
   onSignOut: () => void;
 }
 
@@ -38,6 +40,7 @@ export default function Sidebar({
   onDelete,
   onOpenMemory,
   onOpenDocuments,
+  onOpenConnections,
   onSignOut,
 }: Props) {
   return (
@@ -109,7 +112,7 @@ export default function Sidebar({
               className="group flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-[13px] text-neutral-400 transition hover:bg-white/[0.04] hover:text-neutral-100"
             >
               <FileText className="h-4 w-4 text-neutral-600 transition group-hover:text-neutral-300" />
-              Documents
+              Files
             </button>
             <button
               onClick={onOpenMemory}
@@ -117,6 +120,13 @@ export default function Sidebar({
             >
               <Brain className="h-4 w-4 text-neutral-600 transition group-hover:text-neutral-300" />
               Memory
+            </button>
+            <button
+              onClick={onOpenConnections}
+              className="group flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-[13px] text-neutral-400 transition hover:bg-white/[0.04] hover:text-neutral-100"
+            >
+              <Plug className="h-4 w-4 text-neutral-600 transition group-hover:text-neutral-300" />
+              Connections
             </button>
           </div>
         </div>

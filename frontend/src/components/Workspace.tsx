@@ -1,23 +1,25 @@
 import type { Session } from "@supabase/supabase-js";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import Chat, { type StreamingState } from "./Chat";
 import Composer from "./Composer";
+import ConnectionsPanel from "./ConnectionsPanel";
+import ContextPanel from "./ContextPanel";
 import DocumentsPanel from "./DocumentsPanel";
 import { ChevronRight, Menu } from "./Icons";
 import MemoryPanel from "./MemoryPanel";
 import Sidebar from "./Sidebar";
-import SourcesPanel from "./SourcesPanel";
 import {
   ApiError,
   askStream,
   deleteThread,
   getHealth,
   getThread,
+  listDocuments,
   listThreads,
 } from "../lib/api";
 import { supabase } from "../lib/supabase";
-import type { Message, Thread } from "../lib/types";
+import type { DocumentSummary, Message, Source, Thread } from "../lib/types";
 
 function errorText(cause: unknown): string {
   if (cause instanceof ApiError) return cause.message;
@@ -34,15 +36,40 @@ export default function Workspace({ session }: { session: Session }) {
   const [activeMarker, setActiveMarker] = useState<number | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const [gmailResult, setGmailResult] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
   const [documentsRetrieved, setDocumentsRetrieved] = useState<number | null>(null);
+  const [retrievedSources, setRetrievedSources] = useState<Source[]>([]);
+  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
 
   const refreshThreads = useCallback(async () => {
     try {
       setThreads(await listThreads());
     } catch {
       // A failed list is not worth a banner; the ask path reports real errors.
+    }
+  }, []);
+
+  const refreshDocuments = useCallback(async (threadId: string | null) => {
+    if (!threadId) {
+      setDocuments([]);
+      setDocumentsLoading(false);
+      return;
+    }
+    setDocumentsLoading(true);
+    // Clear first so a failed request can never leave another chat's files
+    // visible in this one.
+    setDocuments([]);
+    try {
+      const all = await listDocuments(threadId);
+      setDocuments(all.filter((document) => !document.shared));
+    } catch {
+      // The files tab stays empty; uploads report their own errors.
+    } finally {
+      setDocumentsLoading(false);
     }
   }, []);
 
@@ -53,11 +80,34 @@ export default function Workspace({ session }: { session: Session }) {
       .catch(() => setBackendOk(false));
   }, [refreshThreads]);
 
+  useEffect(() => {
+    void refreshDocuments(activeId);
+  }, [activeId, refreshDocuments]);
+
+  // The OAuth callback redirects here with a short result code. Read it once,
+  // open the Connections drawer, then strip it from the URL so a refresh does
+  // not replay the message.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("gmail");
+    if (!result) return;
+    setGmailResult(result);
+    setConnectionsOpen(true);
+    params.delete("gmail");
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+  }, []);
+
   async function selectThread(id: string) {
     setActiveId(id);
     setError(null);
     setActiveMarker(null);
     setDocumentsRetrieved(null);
+    setRetrievedSources([]);
     setSidebarOpen(false);
     try {
       const thread = await getThread(id);
@@ -73,8 +123,22 @@ export default function Workspace({ session }: { session: Session }) {
     setError(null);
     setActiveMarker(null);
     setDocumentsRetrieved(null);
+    setRetrievedSources([]);
     setSidebarOpen(false);
   }, []);
+
+  const handleThreadCreated = useCallback(
+    (threadId: string) => {
+      setActiveId(threadId);
+      setMessages([]);
+      setError(null);
+      setActiveMarker(null);
+      setDocumentsRetrieved(null);
+      setRetrievedSources([]);
+      void refreshThreads();
+    },
+    [refreshThreads],
+  );
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -100,6 +164,8 @@ export default function Workspace({ session }: { session: Session }) {
   async function ask(question: string) {
     setError(null);
     setActiveMarker(null);
+    setDocumentsRetrieved(null);
+    setRetrievedSources([]);
     setMessages((current) => [
       ...current,
       { role: "user", content: question, citations: [] },
@@ -113,6 +179,8 @@ export default function Workspace({ session }: { session: Session }) {
             setActiveId(event.thread_id);
             break;
           case "sources":
+            setRetrievedSources(event.sources);
+            setDocumentsRetrieved(event.documents_retrieved);
             setStreaming({
               answer: "",
               sources: event.sources,
@@ -137,11 +205,13 @@ export default function Workspace({ session }: { session: Session }) {
               },
             ]);
             setDocumentsRetrieved(event.result.documents_retrieved);
+            setRetrievedSources(event.result.sources);
             setStreaming(null);
             void refreshThreads();
             break;
           case "error":
             setError(event.message);
+            setRetrievedSources([]);
             setStreaming(null);
             break;
         }
@@ -161,6 +231,19 @@ export default function Workspace({ session }: { session: Session }) {
   const title = activeThread?.title ?? "New conversation";
   const lastAssistant = [...messages].reverse().find((message) => message.role === "assistant");
   const refs = streaming ? streaming.sources : (lastAssistant?.citations ?? []);
+  const retrieved = streaming ? streaming.sources : retrievedSources;
+  const usedTitles = useMemo(() => {
+    const titles = new Set<string>();
+    for (const message of messages) {
+      for (const citation of message.citations) {
+        if (citation.title) titles.add(citation.title);
+      }
+    }
+    for (const source of retrieved) {
+      if (source.title) titles.add(source.title);
+    }
+    return titles;
+  }, [messages, retrieved]);
   const email = session.user.email ?? null;
   const isAnonymous = session.user.is_anonymous === true;
 
@@ -184,6 +267,10 @@ export default function Workspace({ session }: { session: Session }) {
         onOpenDocuments={() => {
           setSidebarOpen(false);
           setDocumentsOpen(true);
+        }}
+        onOpenConnections={() => {
+          setSidebarOpen(false);
+          setConnectionsOpen(true);
         }}
         onSignOut={() => void supabase.auth.signOut()}
       />
@@ -235,7 +322,7 @@ export default function Workspace({ session }: { session: Session }) {
               onClick={() => setDocumentsOpen(true)}
               className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-neutral-300 transition hover:border-neutral-700 hover:bg-raised hover:text-white md:hidden"
             >
-              Docs
+              Files
             </button>
             <button
               onClick={() => setMemoryOpen(true)}
@@ -267,16 +354,34 @@ export default function Workspace({ session }: { session: Session }) {
         />
       </main>
 
-      <SourcesPanel
+      <ContextPanel
         refs={refs}
+        retrieved={retrieved}
         activeMarker={activeMarker}
         onSelect={setActiveMarker}
         documentsRetrieved={documentsRetrieved}
         streaming={streaming !== null}
+        documents={documents}
+        documentsLoading={documentsLoading}
+        usedTitles={usedTitles}
+        onAddDocument={() => setDocumentsOpen(true)}
       />
 
       <MemoryPanel open={memoryOpen} onClose={() => setMemoryOpen(false)} />
-      <DocumentsPanel open={documentsOpen} onClose={() => setDocumentsOpen(false)} />
+      <DocumentsPanel
+        open={documentsOpen}
+        threadId={activeId}
+        onClose={() => setDocumentsOpen(false)}
+        onThreadCreated={handleThreadCreated}
+        onChanged={(threadId) => void refreshDocuments(threadId)}
+      />
+
+      <ConnectionsPanel
+        open={connectionsOpen}
+        onClose={() => setConnectionsOpen(false)}
+        result={gmailResult}
+        onDismissResult={() => setGmailResult(null)}
+      />
     </div>
   );
 }
