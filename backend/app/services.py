@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import Any
 
+from app.connectors.erp import erp_search_tool
 from app.connectors.gmail import gmail_search_tool
 from app.core.config import settings
 from app.core.llm import get_llm, get_sensitive_llm
@@ -34,6 +36,22 @@ def _has_gmail(user_id: uuid.UUID) -> bool:
     except Exception as exc:  # noqa: BLE001 - a missing credential table must not break ask
         log.warning("Could not check Gmail credential: %s", exc)
         return False
+
+
+def _erp_tool() -> Any | None:
+    """Build the ERP tool only when it is enabled and fully configured."""
+    if not settings.use_erp_tool:
+        return None
+    if not settings.erp_base_url or not settings.erp_api_key:
+        log.warning(
+            "USE_ERP_TOOL is on but ERP_BASE_URL/ERP_API_KEY is missing; skipping ERP."
+        )
+        return None
+    return erp_search_tool(
+        base_url=settings.erp_base_url,
+        api_key=settings.erp_api_key,
+        timeout=settings.erp_timeout_s,
+    )
 
 
 def build_orchestrator(
@@ -88,6 +106,10 @@ def build_orchestrator(
             entry = TOOL_REGISTRY.get(name)
             if entry is not None:
                 tool_registry.setdefault(name, entry["run"])
+
+    erp_tool = _erp_tool()
+    if erp_tool is not None:
+        tool_registry["erp"] = erp_tool
 
     return AgenticOrchestrator(
         llm=chat_llm,

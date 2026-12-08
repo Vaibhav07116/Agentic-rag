@@ -34,6 +34,7 @@ import re
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 from typing import Annotated, Any, TypedDict
 
@@ -66,6 +67,7 @@ class AgentState(TypedDict, total=False):
     answer: str
     citations: list[dict[str, Any]]
     invalid_citations: list[str]
+    unsupported_numbers: list[str]
     insufficient_evidence: bool
     confidence: float
     report: dict[str, Any]
@@ -184,6 +186,48 @@ def _describe_tool(name: str, tool: Any) -> str:
     if doc:
         return doc.strip().splitlines()[0]
     return f"Search the {name} source."
+
+
+_MONTH_NAMES = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+)
+_CITATION_MARKER_RE = re.compile(r"\[\d+\]")
+_NUMERIC_DATE_RE = re.compile(
+    r"\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\b"
+)
+_MONTH_DATE_RE = re.compile(
+    rf"\b(?:{_MONTH_NAMES}\s+\d{{1,2}}(?:,\s*\d{{4}})?|"
+    rf"\d{{1,2}}\s+{_MONTH_NAMES}(?:\s+\d{{4}})?)\b",
+    re.IGNORECASE,
+)
+_TIME_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
+_NUMBER_RE = re.compile(
+    r"(?<![\w\[\]/.-])(?<!\d)([-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?![\w\]/.-])"
+)
+
+
+def _numbers_in(text: str) -> list[tuple[str, Decimal]]:
+    """Extract number tokens, ignoring citations, dates, times and identifiers.
+
+    Currency symbols and thousands separators are not part of the token, so
+    `$1,200`, `1200` and `1200.00` all normalise to the same value. Percentages
+    are compared by their numeric part; the unit is not part of the claim.
+    """
+    cleaned = _CITATION_MARKER_RE.sub(" ", text or "")
+    cleaned = _NUMERIC_DATE_RE.sub(" ", cleaned)
+    cleaned = _MONTH_DATE_RE.sub(" ", cleaned)
+    cleaned = _TIME_RE.sub(" ", cleaned)
+
+    found: list[tuple[str, Decimal]] = []
+    for match in _NUMBER_RE.finditer(cleaned):
+        raw = match.group(1)
+        try:
+            value = Decimal(raw.replace(",", ""))
+        except InvalidOperation:
+            continue
+        found.append((raw, value))
+    return found
 
 
 # ── Orchestrator ─────────────────────────────────────────────────────
@@ -392,12 +436,20 @@ class AgenticOrchestrator:
         if not query:
             return {"subtasks": [], "errors": ["Empty query."]}
 
+        enabled = "\n".join(
+            f"- {name}: {_describe_tool(name, tool)}"
+            for name, tool in sorted(self.tool_registry.items())
+        )
+        if not enabled:
+            enabled = "- uploaded documents: the user's uploaded files"
+        else:
+            enabled += "\n- uploaded documents: the user's uploaded files"
+
         prompt = (
             "Break the user's question into 2-4 independent sub-questions that "
             "each need a different source of information.\n\n"
             f"Question: {query}\n\n"
-            "Available sources: Gmail (decisions, discussions), Notion "
-            "(documentation, plans), Jira (issues, status, blockers).\n\n"
+            f"Available sources:\n{enabled}\n\n"
             'Return JSON only, in this exact shape: {"subtasks": ["...", "..."]}'
         )
 
@@ -410,11 +462,19 @@ class AgenticOrchestrator:
             return {"subtasks": subtasks, "logs": [f"Decomposed into {len(subtasks)} subtasks."]}
         except (LLMError, ValueError, TypeError, AttributeError) as exc:
             # Deterministic fallback: still a valid plan, just less clever.
-            fallback = [
-                f"What do the emails say about: {query}",
-                f"What documentation exists about: {query}",
-                f"What is the task status for: {query}",
-            ]
+            # Only ask sources this orchestrator can actually query.
+            fallback: list[str] = []
+            if "gmail" in self.tool_registry:
+                fallback.append(f"What do the emails say about: {query}")
+            if "notion" in self.tool_registry:
+                fallback.append(f"What documentation exists about: {query}")
+            if "jira" in self.tool_registry:
+                fallback.append(f"What is the task status for: {query}")
+            if "erp" in self.tool_registry:
+                fallback.append(
+                    f"What do stock levels and credit balances say about: {query}"
+                )
+            fallback = fallback[:4] or [f"What information exists about: {query}"]
             return {
                 "subtasks": fallback,
                 "logs": [f"Decomposition fell back to a template ({exc})."],
@@ -510,6 +570,10 @@ class AgenticOrchestrator:
                 "issue", "ticket", "task", "sprint", "blocker",
                 "status", "deadline", "bug", "progress",
             },
+            "erp": {
+                "stock", "inventory", "units", "quantity", "warehouse",
+                "sku", "credit", "balance", "outstanding", "customer",
+            },
         }
 
         chosen: list[str] = []
@@ -524,7 +588,7 @@ class AgenticOrchestrator:
         # A bare "summarize project X" has no tool keywords but clearly needs
         # all sources. This is the one deliberate case where we fan out fully.
         if not chosen:
-            chosen = [s for s in ("gmail", "notion", "jira") if s in allowed]
+            chosen = [s for s in ("gmail", "notion", "jira", "erp") if s in allowed]
             reasons = dict.fromkeys(chosen, "no specific keyword; broad project question")
 
         return chosen, reasons
@@ -826,6 +890,33 @@ class AgenticOrchestrator:
                 "verified and were marked [unverified]._"
             )
 
+        # Numeric grounding: a figure the answer states must appear in the
+        # evidence. Dates, times and identifiers are deliberately excluded, and
+        # commas/currency/percent signs are normalised before comparison.
+        unsupported: list[str] = []
+        if not insufficient:
+            evidence_text = "\n".join(
+                str(item.get("content", ""))
+                for item in (state.get("evidence") or [])
+                if isinstance(item, dict)
+            )
+            if not evidence_text:
+                evidence_text = state.get("context", "")
+            supported_values = {value for _, value in _numbers_in(evidence_text)}
+
+            seen_values: set[Decimal] = set()
+            for raw, value in _numbers_in(cleaned):
+                if value in supported_values or value in seen_values:
+                    continue
+                unsupported.append(raw)
+                seen_values.add(value)
+
+            if unsupported:
+                cleaned += (
+                    "\n\n_Note: these numbers were not found in the retrieved "
+                    f"evidence: {', '.join(unsupported)}._"
+                )
+
         citations = [
             {
                 "marker": number,
@@ -842,16 +933,23 @@ class AgenticOrchestrator:
         coverage = min(1.0, len(citations) / max(1, len(sources)))
         # A refusal is not a confident answer, however many sources it lists.
         confidence = 0.0 if insufficient else round(min(1.0, base + 0.35 * coverage), 2)
+        if unsupported:
+            # The prose may still be useful, but an invented figure is a
+            # material reliability problem; cap confidence just above refusal.
+            confidence = min(confidence, 0.4)
 
         logs = [f"Verified {len(citations)}/{len(sources)} sources used as citations."]
         if insufficient:
             logs.append("Model reported the evidence as insufficient; confidence forced to 0.")
         if invalid:
             logs.append(f"Rejected {len(invalid)} invalid citation markers.")
+        if unsupported:
+            logs.append(f"Rejected {len(unsupported)} unsupported number(s).")
         return {
             "answer": cleaned,
             "citations": citations,
             "invalid_citations": invalid,
+            "unsupported_numbers": unsupported,
             "insufficient_evidence": insufficient,
             "confidence": confidence,
             "report": report,
@@ -965,6 +1063,7 @@ class AgenticOrchestrator:
             "selected_tools": final.get("selected_tools", []),
             "documents_retrieved": len(final.get("document_hits", [])),
             "invalid_citations": final.get("invalid_citations", []),
+            "unsupported_numbers": final.get("unsupported_numbers", []),
             "report": final.get("report", {}),
             "logs": final.get("logs", []),
             "errors": final.get("errors", []),

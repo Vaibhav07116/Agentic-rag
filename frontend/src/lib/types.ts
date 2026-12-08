@@ -61,6 +61,8 @@ export interface AskResult {
   confidence: number;
   sources: Source[];
   invalid_citations: string[];
+  /** Figures in the answer that did not appear in the retrieved evidence. */
+  unsupported_numbers?: string[];
   insufficient_evidence: boolean;
   documents_retrieved: number;
 }

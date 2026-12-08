@@ -193,6 +193,18 @@ def test_quota_blocks_the_second_question(client, monkeypatch):
     assert "limit" in second.json()["detail"].lower()
 
 
+def test_refund_quota_returns_one_and_never_goes_negative(client):
+    assert repository.refund_quota(USER_ID) == 0
+    assert repository.quota_used(USER_ID) == 0
+
+    repository.consume_quota(USER_ID, 10)
+    assert repository.quota_used(USER_ID) == 1
+
+    assert repository.refund_quota(USER_ID) == 0
+    assert repository.quota_used(USER_ID) == 0
+    assert repository.refund_quota(USER_ID) == 0
+
+
 def test_missing_token_is_rejected():
     app.dependency_overrides.clear()
     anonymous_client = TestClient(app)

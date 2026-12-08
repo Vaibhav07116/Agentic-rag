@@ -71,6 +71,16 @@ class Settings(BaseSettings):
             "sessions. A secondary ceiling against scripted anonymous sign-ups."
         ),
     )
+    trusted_proxy_count: int = Field(
+        default=1,
+        ge=0,
+        description=(
+            "Number of trusted reverse proxies in front of the API. The client "
+            "address is read this many hops from the right of X-Forwarded-For, "
+            "because a client can prepend spoofed addresses on the left. 0 trusts "
+            "the socket peer only."
+        ),
+    )
 
     # ── LLM provider (free-tier API, OpenAI-compatible) ──────────────
     llm_preset: Literal["gemini", "groq", "openrouter", "ollama", "custom"] = Field(
@@ -362,6 +372,28 @@ class Settings(BaseSettings):
     enable_gmail: bool = True
     enable_notion: bool = True
     enable_jira: bool = True
+
+    # ── Real connectors: ERP (read-only) ─────────────────────────────
+    use_erp_tool: bool = Field(
+        default=False,
+        description=(
+            "Register the read-only ERP stock/credit lookup. Off by default: "
+            "an unconfigured ERP must not appear in the planner's options."
+        ),
+    )
+    erp_base_url: str = Field(
+        default="",
+        description="Base URL of the ERP API, e.g. https://erp.internal/api.",
+    )
+    erp_api_key: str = Field(
+        default="",
+        description="ERP API key, sent as X-API-Key. Server-side only.",
+    )
+    erp_timeout_s: float = Field(
+        default=10.0,
+        gt=0,
+        description="Per-request timeout for ERP lookups.",
+    )
 
     # The connectors are still stubs; their canned items are *fabricated text*
     # that looks like evidence. A live check showed exactly why that matters:

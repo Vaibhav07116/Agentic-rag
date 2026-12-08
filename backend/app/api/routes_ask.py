@@ -53,6 +53,14 @@ def _title(question: str) -> str:
     return (first_line[:80] + "…") if len(first_line) > 80 else first_line
 
 
+def _generation_failed(result: dict) -> bool:
+    """Distinguish a provider failure from a deliberate no-evidence refusal."""
+    return any(
+        str(error).startswith("Generation failed:")
+        for error in (result.get("errors") or [])
+    )
+
+
 @router.post("/ask")
 def ask(
     payload: AskRequest,
@@ -91,7 +99,12 @@ def ask(
         if repository.rename_thread(user.id, thread_id, title):
             thread["title"] = title
 
-    orchestrator = build_orchestrator(user.id, thread_id)
+    try:
+        orchestrator = build_orchestrator(user.id, thread_id)
+    except Exception:
+        # The question was charged but no answer can be produced.
+        repository.refund_quota(user.id)
+        raise
 
     def events():
         yield _sse({"type": "thread", "thread_id": thread["id"], "title": thread["title"]})
@@ -108,6 +121,9 @@ def ask(
                 yield _sse(event)
         except Exception:
             log.exception("Streaming answer failed for thread %s", thread_id)
+            # The provider failed before a usable answer existed: return the
+            # question to the user's allowance. A refusal is not this path.
+            repository.refund_quota(user.id)
             message = (
                 "The answer could not be generated. The retrieval step completed, "
                 "but the model provider failed."
@@ -123,6 +139,8 @@ def ask(
             return
 
         if result is not None:
+            if _generation_failed(result):
+                repository.refund_quota(user.id)
             repository.add_turn(
                 thread_id,
                 payload.question,

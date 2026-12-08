@@ -16,6 +16,8 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request, status
 
+from app.core.config import settings
+
 
 class IpLimiter:
     def __init__(self, limit: int):
@@ -45,13 +47,25 @@ class IpLimiter:
 
 
 def client_ip(request: Request) -> str:
-    """Best-effort client address behind Render's proxy.
+    """Best-effort client address behind a known number of proxies.
 
-    `X-Forwarded-For` is client-controlled unless a trusted proxy overwrites
-    it. It is used only for a coarse abuse ceiling; the per-user quota is the
-    control that actually matters.
+    `X-Forwarded-For` is append-only: each proxy adds the peer it received the
+    request from, so the rightmost entries are the trustworthy ones. Counting
+    `TRUSTED_PROXY_COUNT` hops from the right ignores anything a client
+    prepended on the left. With no usable header — or fewer hops than expected
+    — use the socket peer rather than trusting a partially spoofed chain.
     """
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    fallback = request.client.host if request.client else "unknown"
+    trusted = max(0, settings.trusted_proxy_count)
+    if not trusted:
+        return fallback
+
+    forwarded = [
+        part.strip()
+        for part in request.headers.get("x-forwarded-for", "").split(",")
+        if part.strip()
+    ]
+    index = len(forwarded) - trusted
+    if index < 0:
+        return fallback
+    return forwarded[index]

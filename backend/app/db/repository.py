@@ -306,6 +306,29 @@ def consume_quota(user_id: uuid.UUID, limit: int) -> int:
     return int(count)
 
 
+def refund_quota(user_id: uuid.UUID) -> int:
+    """Return one question to today's allowance.
+
+    Only called when the provider failed before a usable answer existed. The
+    `count > 0` predicate makes this safe against a double refund and against a
+    request that crossed midnight: it can never make the counter negative.
+    """
+    day = datetime.now(UTC).date()
+    statement = (
+        update(UsageCounter)
+        .where(
+            UsageCounter.user_id == user_id,
+            UsageCounter.day == day,
+            UsageCounter.count > 0,
+        )
+        .values(count=UsageCounter.count - 1)
+        .returning(UsageCounter.count)
+    )
+    with session_scope() as session:
+        count = session.execute(statement).scalar_one_or_none()
+    return int(count or 0)
+
+
 def quota_used(user_id: uuid.UUID) -> int:
     day = datetime.now(UTC).date()
     statement = select(UsageCounter.count).where(
