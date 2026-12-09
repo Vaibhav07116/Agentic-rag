@@ -27,9 +27,6 @@ pypdfium2==5.15.2           # render scanned PDF pages to images (wheel, no OS l
 pytesseract==0.3.13         # OCR wrapper; needs the tesseract-ocr binary (Docker)
 pillow==13.0.0              # image handoff between pypdfium2 and tesseract
 
-# ── Local vector store (offline fallback, no database needed) ────────
-chromadb==1.5.9
-
 # ── Dev / verification ───────────────────────────────────────────────
 pytest==9.2.0
 ruff==0.17.6

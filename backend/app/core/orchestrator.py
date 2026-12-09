@@ -636,7 +636,7 @@ class AgenticOrchestrator:
         """Search the vector store for ingested documents.
 
         This is the retrieval half of RAG that was previously missing: without
-        it, `main.py ingest` put text into Chroma that no answer could ever
+        it, `main.py ingest` put text into the store that no answer could ever
         cite. Hits are normalized into the same shape the tool items use, so
         `_collect_evidence` treats a note and a Jira issue identically.
 

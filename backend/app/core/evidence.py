@@ -6,7 +6,7 @@ time, given a stable id, and the generator is only allowed to cite ids that
 are in the run's evidence set.
 
 Fixes vs. the previous version:
-  * No longer imports `rag` (which pulled in Chroma/embeddings just to use
+  * No longer imports `rag` (which pulled in the vector store just to use
     an unrelated Document class).
   * Recency is computed from the *source's* timestamp (`occurred_at`), not
     from `retrieved_at` — the old code compared "now" to "now", so the

@@ -5,7 +5,7 @@ Not a junk drawer: only things `main.py` and the self-test actually use.
 The previous version had two real defects, both fixed here:
   * `test_system_components()` referenced `Document` without importing it, so
     the RAG "test" always raised NameError.
-  * That test wrote a junk document into the *real* Chroma collection. All
+  * That test wrote a junk document into the *real* vector store. All
     self-tests now run against temporary directories.
 """
 
@@ -24,9 +24,9 @@ log = logging.getLogger(__name__)
 
 def ensure_directories() -> None:
     """Create the data directories the system writes to."""
-    for path in (os.path.dirname(settings.long_term_db_path), settings.chroma_dir):
-        if path:
-            os.makedirs(path, exist_ok=True)
+    path = os.path.dirname(settings.long_term_db_path)
+    if path:
+        os.makedirs(path, exist_ok=True)
 
 
 def format_timestamp() -> str:
@@ -47,7 +47,6 @@ def config_summary() -> dict[str, Any]:
         "api_key": f"set ({len(key)} chars)" if key else "MISSING",
         "reasoning_effort": settings.reasoning_effort,
         "sources": settings.enabled_sources,
-        "chroma_dir": settings.chroma_dir,
         "memory_path": settings.long_term_db_path,
     }
 
@@ -170,7 +169,6 @@ def _check_graph() -> None:
         fake = FakeLLM()
         store = VectorStore(
             embed_fn=fake.embed,
-            persist_dir=os.path.join(tmp, "chroma"),
             embedding_model="fake-hashing",
         )
         pipeline = RAGPipeline(vector_store=store)

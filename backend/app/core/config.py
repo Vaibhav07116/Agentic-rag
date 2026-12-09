@@ -180,15 +180,6 @@ class Settings(BaseSettings):
         default="all-MiniLM-L6-v2",
         description="Local Sentence-Transformers model, used only as a fallback.",
     )
-    chroma_dir: str = Field(
-        default="./data/chroma",
-        description="Persistent directory for the ChromaDB collection (offline fallback).",
-    )
-    chroma_collection: str = Field(
-        default="agentic_rag",
-        description="ChromaDB collection name.",
-    )
-
     # ── Database (Supabase Postgres + pgvector) ──────────────────────
     database_url: str = Field(
         default="",

@@ -1,36 +1,25 @@
-"""Retrieval layer: chunking + a persistent vector store.
+"""Retrieval layer: chunking + an in-process vector store.
 
-ChromaDB runs embedded (no server), which is all this project needs at its
-current size. Embeddings come from `LLMClient.embed`, so the vector store
-does not care whether vectors come from Gemini, Ollama, or the offline
-hashing fallback.
+Postgres/pgvector is the durable store used by the API (`db/vector_store.py`).
+The `VectorStore` here is a dependency-free fallback for tests, the offline
+eval and the self-test: it keeps documents in memory and ranks them by cosine
+similarity. Production traffic never uses it, so it does not need persistence
+or a server.
 
-Fixes vs. the first version:
-  * `time` is imported (it was used but never imported).
-  * `RAGPipeline.query` referenced an undefined `query` variable.
-  * The collection is created with **cosine** space; the old code assumed
-    cosine but Chroma defaults to L2, which produced meaningless scores.
-  * Collection name is derived from the embedding model, so switching
-    embedding providers cannot mix incompatible vector dimensions.
-  * Metadata is sanitized to Chroma's allowed scalar types.
-  * Writes are `upsert`, so re-ingesting the same document is idempotent.
+Embeddings come from `LLMClient.embed`, so this layer does not care whether
+vectors come from Gemini, Ollama, or the offline hashing fallback.
 """
 
 from __future__ import annotations
 
 import hashlib
-import logging
+import math
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-import chromadb
-
 from app.core.config import settings as default_settings
-
-log = logging.getLogger(__name__)
-
 
 # ── Documents & chunking ─────────────────────────────────────────────
 
@@ -117,27 +106,22 @@ def chunk_text(text: str, chunk_size: int = 1000, overlap: int = 200) -> list[st
 
 # ── Vector store ─────────────────────────────────────────────────────
 
-def _slug(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")[:40] or "default"
-
-
-def _clean_metadata(metadata: dict[str, Any] | None) -> dict[str, str | int | float | bool] | None:
-    """Chroma only accepts scalar metadata values; drop/stringify the rest."""
-    if not metadata:
-        return None
-    cleaned: dict[str, str | int | float | bool] = {}
-    for key, value in metadata.items():
-        if value is None:
-            continue
-        if isinstance(value, (str, int, float, bool)):
-            cleaned[str(key)] = value
-        else:
-            cleaned[str(key)] = str(value)
-    return cleaned or None
+def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
+    """Cosine similarity, or 0 when either vector has no direction."""
+    dot = sum(a * b for a, b in zip(left, right, strict=False))
+    left_norm = math.sqrt(sum(a * a for a in left))
+    right_norm = math.sqrt(sum(b * b for b in right))
+    if not left_norm or not right_norm:
+        return 0.0
+    return dot / (left_norm * right_norm)
 
 
 class VectorStore:
-    """Embedded ChromaDB collection using cosine distance."""
+    """Process-local cosine store for tests, evals and the self-test.
+
+    The constructor keeps `persist_dir` so existing callers do not break, but
+    nothing is written to disk: durable retrieval is `PgVectorStore`'s job.
+    """
 
     def __init__(
         self,
@@ -148,28 +132,10 @@ class VectorStore:
         embedding_model: str = "default",
     ):
         self.embed = embed_fn
-        self.persist_dir = persist_dir or default_settings.chroma_dir
-        base = collection_name or default_settings.chroma_collection
-        # Tie the collection to the embedding model: vectors from different
-        # models have different dimensions and are not comparable.
-        self.collection_name = f"{base}__{_slug(embedding_model)}"
-
-        self.client = chromadb.PersistentClient(path=self.persist_dir)
-        self.collection = self._get_collection(self.collection_name)
-
-    def _get_collection(self, name: str) -> Any:
-        """Create/get a cosine collection, across Chroma API versions."""
-        try:
-            return self.client.get_or_create_collection(
-                name=name,
-                configuration={"hnsw": {"space": "cosine"}},
-            )
-        except (TypeError, ValueError):
-            # Older Chroma versions take the space via collection metadata.
-            return self.client.get_or_create_collection(
-                name=name,
-                metadata={"hnsw:space": "cosine"},
-            )
+        self.persist_dir = persist_dir
+        self.embedding_model = embedding_model
+        self.collection_name = collection_name or embedding_model
+        self._documents: dict[str, tuple[Document, list[float]]] = {}
 
     def add_documents(self, documents: Sequence[Document]) -> list[str]:
         """Upsert documents. Returns the ids written."""
@@ -177,7 +143,6 @@ class VectorStore:
         if not documents:
             return []
 
-        ids = [d.id or "" for d in documents]
         texts = [d.content for d in documents]
         embeddings = self.embed(texts)
         if len(embeddings) != len(texts):
@@ -185,12 +150,11 @@ class VectorStore:
                 f"Embedding count mismatch: {len(embeddings)} vectors for {len(texts)} texts"
             )
 
-        self.collection.upsert(
-            ids=ids,
-            embeddings=embeddings,
-            documents=texts,
-            metadatas=[_clean_metadata(d.metadata) for d in documents],
-        )
+        ids: list[str] = []
+        for document, embedding in zip(documents, embeddings, strict=True):
+            chunk_id = document.id or ""
+            ids.append(chunk_id)
+            self._documents[chunk_id] = (document, [float(value) for value in embedding])
         return ids
 
     def similarity_search(
@@ -205,43 +169,32 @@ class VectorStore:
             return []
 
         query_vector = self.embed([query])[0]
-        results = self.collection.query(
-            query_embeddings=[query_vector],
-            n_results=k,
-            where=where or None,
-        )
-
-        documents = (results.get("documents") or [[]])[0]
-        distances = (results.get("distances") or [[]])[0]
-        metadatas = (results.get("metadatas") or [[]])[0]
-        ids = (results.get("ids") or [[]])[0]
-
         hits: list[tuple[Document, float]] = []
-        for doc_id, text, distance, metadata in zip(ids, documents, distances, metadatas, strict=False):
-            # Chroma cosine distance is 1 - cosine_similarity, so this maps
-            # back to a 0..1 similarity.
-            similarity = max(0.0, min(1.0, 1.0 - float(distance)))
-            hits.append(
-                (Document(content=text, metadata=dict(metadata or {}), id=doc_id), similarity)
-            )
+        for document, embedding in self._documents.values():
+            if any(
+                str(document.metadata.get(key)) != str(value)
+                for key, value in (where or {}).items()
+            ):
+                continue
+            similarity = max(0.0, min(1.0, _cosine(query_vector, embedding)))
+            hits.append((document, similarity))
 
-        hits.sort(key=lambda pair: pair[1], reverse=True)
-        return hits
+        hits.sort(key=lambda pair: (-pair[1], pair[0].id or ""))
+        return hits[:k]
 
     def count(self) -> int:
-        return self.collection.count()
+        return len(self._documents)
 
     def stats(self) -> dict[str, Any]:
         return {
             "collection": self.collection_name,
             "documents": self.count(),
-            "persist_dir": self.persist_dir,
+            "embedding_model": self.embedding_model,
         }
 
     def reset(self) -> None:
-        """Delete and recreate the collection (used by tests / re-ingest)."""
-        self.client.delete_collection(self.collection_name)
-        self.collection = self._get_collection(self.collection_name)
+        """Drop every document (used by tests / re-ingest)."""
+        self._documents.clear()
 
 
 # ── Pipeline ─────────────────────────────────────────────────────────
