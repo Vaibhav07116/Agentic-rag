@@ -3,7 +3,7 @@
 > Living handoff notes. Read this first when resuming.
 > `docs/PROJECT_REPORT.md` is a dated snapshot; this file is always current.
 
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-09
 **Repo:** https://github.com/Vaibhav07116/Agentic-rag
 **Session:** `ses_df28696c3ffeC3vG6s3IYYnxp9`
 
@@ -25,17 +25,17 @@ workspace and gets a cited answer — no setup, no OAuth, no key of their own.**
 
 ---
 
-## ✅ Verified working (2026-12-04)
+## ✅ Verified working (2026-12-09)
 
 ```
-pytest -q (from backend/)          → 54 passed, 10 skipped
-RUN_DB_TESTS=1 pytest -q           → 63 passed, 1 skipped (real Supabase)
+pytest -q (from backend/)          → 117 passed, 20 skipped
+RUN_DB_TESTS=1 pytest -q           → 136 passed, 1 skipped (real Supabase)
 ruff check .                       → All checks passed
 npm run build (from frontend/)      → tsc clean, vite build ok
 docker build + docker run          → /health ok:true, DB 17.12, /api/ask 401 without token
 python -m app.cli health            → ok: true, gemini, embeddings 1536-dim
-python -m evals                    → 22/22, recall 1.00, MRR 0.94, refusal 1.00
-alembic upgrade/stamp/check        → verified on fresh + legacy + current databases
+python -m evals                    → 25/25, recall 1.00, MRR 0.93, refusal 1.00
+alembic upgrade/check              → head a7c1e9d4b260, no new operations detected
 ```
 
 Alembic baseline `62da29fabc11` captures all six tables, `messages.insufficient`
@@ -46,7 +46,7 @@ the live Supabase schema reports `No new upgrade operations detected`.
 Document upload is now a UI flow, verified in headless Chrome: add a `.txt`/paste
 document → listed with its chunk count → ask about it → the answer cites
 `UPLOAD / Zebra release plan` → delete removes it (second delete returns 404).
-API-level test also confirmed 13 demo documents stay shared and non-deletable.
+API-level test also confirmed demo documents stay shared and non-deletable.
 
 PDF uploads are parsed server-side with pypdf (no `pdftotext` binary needed in
 the image). Pages with no text layer are rendered by pypdfium2 and OCR'd by
@@ -98,7 +98,7 @@ backend/
     api/         auth, schemas, quota, routes_{ask,health,threads,memory,documents}
     connectors/  SourceItem contract + typed stubs
     services.py  shared dependencies (llm, store, session)
-    demo_data.py the fictional Northwind Labs workspace (13 documents)
+    demo_data.py the fictional Northwind Labs workspace (14 documents)
     cli.py       python -m app.cli
     main.py      FastAPI app + lifespan (model warm-up)
   evals/         golden set, metrics, runner (python -m evals)
@@ -185,8 +185,7 @@ recruiter can open). The eval harness is built and passing.
 6. After both are live: repeat the headless-Chrome check against production.
 
 Next feature: real connectors (Notion → Jira → Gmail), with the free-Gemini
-data-use disclosure already on the auth screen. Remove ChromaDB once pgvector
-covers the offline tests.
+data-use disclosure already on the auth screen.
 Schema changes are now migration-first (`backend/migrations/`).
 
 ---
@@ -201,8 +200,13 @@ Schema changes are now migration-first (`backend/migrations/`).
   disclosure before any real connector.
 - `gemini-3.8-flash` 503s frequently; the fallback chain and the persisted
   model preference (30 min TTL) are load-bearing, not cosmetic.
-- ChromaDB is still present as the offline store; remove it once pgvector
-  covers the tests.
+- Hybrid retrieval fuses a Postgres full-text ranking with pgvector, so the
+  `chunks.search_vector` column and its GIN index must exist. If the migration
+  has not run, retrieval logs a warning and falls back to vectors only.
+- Numeric verification is deliberately literal: a figure the answer states must
+  appear in retrieved evidence. Dates, times, citation markers and identifiers
+  are excluded, but a unit conversion ("1.2k" vs "1200") is treated as
+  unsupported.
 
 ---
 
@@ -266,3 +270,25 @@ Schema changes are now migration-first (`backend/migrations/`).
   with real embeddings: the 24BCE score rose 0.652 → 0.824 and the gap over
   24BAI widened 0.037 → 0.081; the follow-up answered `4 [1].` and cited only
   24BCE. Added `tests/test_conversation_context.py` (4 tests).
+- **2026-12-09** — retrieval and quota hardening (Problems 1–4). Chunk ids now
+  include the owner (`shared`, user id, or user:thread) and a data migration
+  rewrote existing ids in place; tool selection asks the planner LLM over
+  registry descriptions, validates names, caps at four and falls back to
+  keywords; a read-only ERP connector is registered only when
+  `USE_ERP_TOOL=true`; failed generations refund the daily quota while refusals
+  do not, and `TRUSTED_PROXY_COUNT` reads client addresses from the right of
+  `X-Forwarded-For`.
+- **2026-12-09** — numeric grounding (Problem 5). `_verify` extracts figures
+  from the answer, normalises commas, currency and percent signs, ignores
+  dates/times/citation markers/identifiers, and flags anything absent from the
+  evidence. Flagged answers get a short note, `unsupported_numbers` in the
+  result and SSE `done` payload, and confidence capped at 0.4.
+- **2026-12-09** — hybrid retrieval (Problem 6a). Alembic adds a generated
+  `search_vector` with a GIN index; `PgVectorStore` fuses the lexical ranking
+  with the vector ranking by reciprocal rank fusion. New eval cases cover
+  `PAY-88`, `ATLAS-160` and `SKU-4471`. Live eval kept recall and refusal at
+  1.00; MRR 0.94 on the original cases.
+- **2026-12-09** — chunking and dependency cleanup (Problems 6b/6c). Chunks end
+  at paragraph, sentence or word boundaries rather than arbitrary spaces, and
+  the ChromaDB package/settings were removed; the offline store is now a small
+  in-process cosine implementation. Production continues to use pgvector.

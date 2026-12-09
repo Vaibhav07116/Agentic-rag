@@ -142,7 +142,7 @@ cp .env.example .env          # fill in the values below
 
 ```bash
 .venv/bin/python backend/scripts/init_db.py     # create or migrate the schema
-.venv/bin/python backend/scripts/seed_demo.py   # 13 fictional documents
+.venv/bin/python backend/scripts/seed_demo.py   # 14 fictional documents
 ```
 
 `init_db.py` is a thin wrapper around Alembic. An empty database gets
@@ -333,7 +333,7 @@ backend/
     api/         auth, routes (health, ask, threads, memory, documents), quota
     connectors/  source contract + typed stubs
     cli.py       python -m app.cli {selftest,health,ask,chat,search,ingest,memory}
-    demo_data.py the fictional Northwind Labs workspace (13 documents)
+    demo_data.py the fictional Northwind Labs workspace (14 documents)
     main.py      FastAPI app
   evals/         golden set, scoring, runner (python -m evals)
   migrations/    Alembic environment + schema revisions
@@ -360,7 +360,7 @@ render.yaml      Render blueprint
   what the free tier provides. Horizontal scaling needs Redis or Postgres.
 - **The free Gemini tier may use inputs to improve Google's products.** Demo
   data is fictional; do not connect a real mailbox without disclosing that.
-- **The eval set is small.** 22 cases over 13 documents catches regressions
+- **The eval set is small.** 25 cases over 14 documents catches regressions
   and grounding failures, but it is not a benchmark of answer quality.
 - **Citation support is checked structurally, not semantically.** The server
   proves a marker points at retrieved evidence; it does not prove the

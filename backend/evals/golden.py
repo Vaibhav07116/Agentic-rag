@@ -26,6 +26,7 @@ DOCUMENTS: dict[str, str] = {
     "rehearsal": "Re: Atlas cutover rehearsal",
     "handover": "On-call handover — week of December 1",
     "borealis": "Project Borealis — Q3 retrospective",
+    "warehouse": "Warehouse stock — laptop stands",
 }
 
 
@@ -126,6 +127,12 @@ CASES: list[Case] = [
         "What does ATLAS-160 cover?",
         ("rehearsal",),
         note="ATLAS-160 appears only in the body text, never in a title",
+    ),
+    Case(
+        "sku-4471",
+        "How many units of SKU-4471 are in stock?",
+        ("warehouse",),
+        note="exact SKU match; the answer also exercises 1,200 vs 1200",
     ),
     # ── unanswerable: answering any of these is a grounding failure ───
     Case(

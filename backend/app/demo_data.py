@@ -198,6 +198,19 @@ DEMO_DOCUMENTS: list[dict] = [
         ),
     },
     {
+        "source": "notion",
+        "title": "Warehouse stock — laptop stands",
+        "uri": "https://notion.so/northwind/warehouse-laptop-stands",
+        "occurred_at": "2026-11-30T08:00:00Z",
+        "content": (
+            "Inventory snapshot for the accessories warehouse.\n\n"
+            "SKU-4471 (adjustable laptop stand) has 1,200 units on hand and 150 "
+            "reserved for the January office move. The reorder point is 300 units "
+            "and the supplier lead time is three weeks. SKU-4472 (monitor arm) has "
+            "84 units, below its reorder point of 100, so a purchase order is open."
+        ),
+    },
+    {
         "source": "notes",
         "title": "Security review — on-call rota SSO",
         "uri": "",
