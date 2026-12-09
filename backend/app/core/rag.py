@@ -55,12 +55,39 @@ class Document:
         return f"Document(id={self.id!r}, {preview!r})"
 
 
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+
+
+def _preferred_boundary(text: str, start: int, end: int) -> int:
+    """The best place to end a chunk before `end`, or `end` if there is none.
+
+    Paragraphs are the strongest semantic unit, sentences next, words last.
+    A boundary is only used past the halfway point of the window: cutting a
+    chunk in half to honour a distant full stop wastes the chunk budget.
+    """
+    floor = start + max(1, (end - start) // 2)
+
+    paragraph = text.rfind("\n\n", floor, end)
+    if paragraph != -1:
+        return paragraph + 2
+
+    sentences = [
+        match.end()
+        for match in _SENTENCE_END.finditer(text, floor, end)
+    ]
+    if sentences:
+        return sentences[-1]
+
+    word = text.rfind(" ", floor, end)
+    return word if word != -1 else end
+
+
 def chunk_text(text: str, chunk_size: int = 1000, overlap: int = 200) -> list[str]:
-    """Split text into overlapping character windows, preferring word breaks.
+    """Split text into overlapping character windows at semantic boundaries.
 
     Character windows (not token windows) keep this dependency-free and
-    predictable. We back off to the nearest space so chunks do not split
-    words in half.
+    predictable. Within the window we prefer a paragraph break, then a
+    sentence, then a word break, so a chunk rarely starts or ends mid-thought.
     """
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive")
@@ -76,15 +103,15 @@ def chunk_text(text: str, chunk_size: int = 1000, overlap: int = 200) -> list[st
     while start < len(text):
         end = min(start + chunk_size, len(text))
         if end < len(text):
-            boundary = text.rfind(" ", start, end)
-            if boundary > start + chunk_size // 2:
-                end = boundary
+            end = _preferred_boundary(text, start, end)
         chunk = text[start:end].strip()
         if chunk:
             chunks.append(chunk)
         if end >= len(text):
             break
-        start = end - overlap
+        # A short chunk (semantic boundary just past halfway) can be smaller
+        # than `overlap`; without this guard the window would not advance.
+        start = max(end - overlap, start + 1)
     return chunks
 
 

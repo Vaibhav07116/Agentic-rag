@@ -96,6 +96,30 @@ def test_chunking_rejects_bad_overlap():
         chunk_text("abc", chunk_size=10, overlap=10)
 
 
+def test_chunking_prefers_a_paragraph_boundary():
+    text = ("A" * 80) + "\n\n" + ("B" * 80) + "\n\n" + ("C" * 80)
+    chunks = chunk_text(text, chunk_size=100, overlap=10)
+
+    assert chunks[0] == "A" * 80, "the first chunk should end at the blank line"
+    assert all(len(chunk) <= 100 for chunk in chunks)
+
+
+def test_chunking_prefers_a_sentence_boundary():
+    text = ("alpha " * 12) + "end of sentence. " + ("beta " * 12) + "final."
+    chunks = chunk_text(text, chunk_size=100, overlap=10)
+
+    assert chunks[0].endswith("."), chunks[0]
+    assert all(len(chunk) <= 100 for chunk in chunks)
+
+
+def test_chunking_still_falls_back_to_a_word_boundary():
+    text = "alpha beta gamma delta " * 20
+    chunks = chunk_text(text, chunk_size=100, overlap=10)
+
+    assert all(len(chunk) <= 100 for chunk in chunks)
+    assert all(chunk.split()[-1] in {"alpha", "beta", "gamma", "delta"} for chunk in chunks)
+
+
 # ── Evidence ─────────────────────────────────────────────────────────
 
 def test_evidence_deduplicates_and_interleaves_sources():
