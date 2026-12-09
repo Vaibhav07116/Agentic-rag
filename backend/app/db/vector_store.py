@@ -1,6 +1,6 @@
 """pgvector implementation of the vector store.
 
-Same four methods as the Chroma store it replaces, so the orchestrator does not
+Same four methods as the in-memory store, so the orchestrator does not
 know or care which one is behind it:
 
     add_documents(documents) -> list[str]
@@ -26,9 +26,9 @@ import uuid
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, desc, func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -43,6 +43,34 @@ DEMO_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 # Vectors are large; keep each statement comfortably below the point where
 # a remote connection starts dropping it.
 _WRITE_BATCH_SIZE = 4
+
+# Reciprocal rank fusion constant from the original Cormack et al. paper.
+# 60 damps the difference between neighbouring ranks, so a document that only
+# one retriever found still has a chance against one both retrievers agree on.
+_RRF_K = 60
+
+# Fetch more candidates from each retriever than the caller asked for, so a
+# document ranked 12th by vectors but 1st by keywords can still win the fusion.
+_CANDIDATE_MULTIPLIER = 3
+
+
+def _rrf_fuse(
+    vector_ranked: Sequence[str],
+    keyword_ranked: Sequence[str],
+    limit: int,
+) -> list[str]:
+    """Order the union of two rankings by reciprocal rank fusion.
+
+    A document found by both retrievers adds the two reciprocals, so it beats
+    one found by only one — unless it is far down both lists. Ties fall back to
+    the chunk id for determinism.
+    """
+    scores: dict[str, float] = {}
+    for ranking in (vector_ranked, keyword_ranked):
+        for rank, chunk_id in enumerate(ranking, start=1):
+            scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (_RRF_K + rank)
+    ordered = sorted(scores, key=lambda chunk_id: (-scores[chunk_id], chunk_id))
+    return ordered[:limit]
 
 
 def _searchable(document: Document) -> str:
@@ -102,6 +130,7 @@ class PgVectorStore:
         self.include_demo = include_demo
         self.thread_id = thread_id
         self._session_factory = session_factory or get_session_factory
+        self._keyword_available = True
 
     # ── plumbing ─────────────────────────────────────────────────────
 
@@ -225,37 +254,124 @@ class PgVectorStore:
 
     # ── reads ────────────────────────────────────────────────────────
 
+    def _keyword_ranked(
+        self,
+        session: Session,
+        query: str,
+        where: dict | None,
+        limit: int,
+    ) -> list[str]:
+        """Chunk ids matching the query's words and identifiers, best first.
+
+        `websearch_to_tsquery` accepts what a person types (quoted phrases,
+        OR, minus) and never raises on stray punctuation, which matters because
+        the query comes straight from the chat box.
+        """
+        tsquery = func.websearch_to_tsquery("english", query)
+        statement = self._scope(
+            select(
+                Chunk.id,
+                func.ts_rank_cd(Chunk.search_vector, tsquery).label("rank"),
+            )
+        )
+        for key, value in (where or {}).items():
+            statement = statement.where(Chunk.meta[key].astext == str(value))
+        statement = (
+            statement.where(Chunk.search_vector.op("@@")(tsquery))
+            .order_by(desc("rank"))
+            .limit(limit)
+        )
+        return [row[0] for row in session.execute(statement).all()]
+
     def similarity_search(
         self,
         query: str,
         k: int | None = None,
         where: dict | None = None,
     ) -> list[tuple[Document, float]]:
+        """Hybrid (vector + full-text) search fused by reciprocal rank.
+
+        Vector search understands paraphrases; full-text search nails exact
+        identifiers such as "ATLAS-142" that embeddings often bury. The two
+        rankings are fused, so either retriever can surface a document and
+        agreement between them wins.
+
+        Scores stay in 0..1 so the caller's relevance floor keeps working:
+        vector hits keep their cosine similarity, and lexical-only hits are
+        anchored to the best vector score.
+        """
         k = k or settings.top_k_retrieval
         if not query or not query.strip():
             return []
 
         vector = _fit(self.embed([query])[0])
         distance = Chunk.embedding.cosine_distance(vector).label("distance")
+        candidates = k * _CANDIDATE_MULTIPLIER
 
         # Explicit columns, not the ORM entity: a Core connection does not apply
         # ORM result processing, and `select(Chunk, ...)` would expand to every
         # column instead of returning one object.
-        statement = self._scope(select(Chunk.id, Chunk.content, Chunk.meta, distance))
+        vector_statement = self._scope(select(Chunk.id, distance))
         for key, value in (where or {}).items():
-            statement = statement.where(Chunk.meta[key].astext == str(value))
-        statement = statement.order_by(distance).limit(k)
+            vector_statement = vector_statement.where(
+                Chunk.meta[key].astext == str(value)
+            )
+        vector_statement = vector_statement.order_by(distance).limit(candidates)
 
         with self._read() as session:
+            vector_rows = session.execute(vector_statement).all()
+
+            keyword_ids: list[str] = []
+            if self._keyword_available:
+                try:
+                    keyword_ids = self._keyword_ranked(session, query, where, candidates)
+                except (ProgrammingError, OperationalError) as exc:
+                    # A deployment that has not run the migration must still
+                    # answer questions; vector-only is worse, not broken.
+                    self._keyword_available = False
+                    log.warning(
+                        "Full-text search unavailable; using vectors only: %s", exc
+                    )
+
+            vector_ids = [row[0] for row in vector_rows]
+            ranked = _rrf_fuse(vector_ids, keyword_ids, k)
+            if not ranked:
+                return []
+
+            statement = self._scope(
+                select(Chunk.id, Chunk.content, Chunk.meta)
+            ).where(Chunk.id.in_(ranked))
+            for key, value in (where or {}).items():
+                statement = statement.where(Chunk.meta[key].astext == str(value))
             rows = session.execute(statement).all()
 
+        vector_scores = {
+            chunk_id: max(0.0, min(1.0, 1.0 - float(dist)))
+            for chunk_id, dist in vector_rows
+        }
+        top_vector = max(vector_scores.values(), default=0.0)
+        keyword_scores: dict[str, float] = {}
+        for rank, chunk_id in enumerate(keyword_ids, start=1):
+            weight = 0.75 + 0.25 * (1.0 - (rank - 1) / max(1, len(keyword_ids)))
+            keyword_scores[chunk_id] = (
+                min(1.0, top_vector * weight) if top_vector else weight
+            )
+
+        by_id = {row[0]: row for row in rows}
         hits: list[tuple[Document, float]] = []
-        for chunk_id, content, meta, dist in rows:
-            similarity = max(0.0, min(1.0, 1.0 - float(dist)))
+        for chunk_id in ranked:
+            row = by_id.get(chunk_id)
+            if row is None:
+                continue
+            _, content, meta = row
+            score = max(
+                vector_scores.get(chunk_id, 0.0),
+                keyword_scores.get(chunk_id, 0.0),
+            )
             hits.append(
                 (
                     Document(content=content, metadata=dict(meta or {}), id=chunk_id),
-                    similarity,
+                    score,
                 )
             )
         return hits

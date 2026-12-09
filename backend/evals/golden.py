@@ -115,6 +115,18 @@ CASES: list[Case] = [
         ("atlas142",),
     ),
     Case("atlas155-status", "What is the status of ATLAS-155?", ("atlas155",)),
+    Case(
+        "pay88-blocker",
+        "What change is tracked in PAY-88?",
+        ("atlas142",),
+        note="the identifier is in the body, not the title: exact-token retrieval",
+    ),
+    Case(
+        "atlas160-reconciliation",
+        "What does ATLAS-160 cover?",
+        ("rehearsal",),
+        note="ATLAS-160 appears only in the body text, never in a title",
+    ),
     # ── unanswerable: answering any of these is a grounding failure ───
     Case(
         "refund-policy",
