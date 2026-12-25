@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useState, type ChangeEvent, type KeyboardEvent } from "react";
 
 import { ArrowUp, Paperclip } from "./Icons";
 
@@ -10,6 +10,7 @@ interface Props {
 
 export default function Composer({ onSend, onAttach, disabled }: Props) {
   const [value, setValue] = useState("");
+  const [rows, setRows] = useState(1);
 
   function submit() {
     const question = value.trim();
@@ -22,6 +23,32 @@ export default function Composer({ onSend, onAttach, disabled }: Props) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       submit();
+    }
+  }
+
+  function handleInput(event: ChangeEvent<HTMLTextAreaElement>) {
+    const textarea = event.target;
+    const paddingTop = parseInt(window.getComputedStyle(textarea).paddingTop);
+    const paddingBottom = parseInt(window.getComputedStyle(textarea).paddingBottom);
+    const fontSize = parseInt(window.getComputedStyle(textarea).fontSize);
+    const lineHeight = parseFloat(window.getComputedStyle(textarea).lineHeight);
+    const rawHeight = textarea.scrollHeight - paddingTop - paddingBottom;
+    // Only grow if the user has typed more than one character – a single
+    // letter often exceeds 1 row because of line‑height, which we now
+    // account for by dividing by fontSize × lineHeight.
+    const newRows = Math.max(
+      1,
+      Math.min(
+        8,
+        Math.ceil(rawHeight / (fontSize * lineHeight))
+      )
+    );
+    // Reset to 1 row when the field is cleared, otherwise grow only after
+    // the user has typed at least two characters.
+    if (event.target.value.length === 0) {
+      setRows(1);
+    } else if (event.target.value.length > 1 && newRows !== rows) {
+      setRows(newRows);
     }
   }
 
@@ -53,9 +80,10 @@ export default function Composer({ onSend, onAttach, disabled }: Props) {
               value={value}
               onChange={(event) => setValue(event.target.value)}
               onKeyDown={onKeyDown}
-              rows={1}
+              rows={rows}
               placeholder="Ask about the workspace…"
-              className="max-h-40 min-h-[2.5rem] flex-1 resize-none bg-transparent px-1.5 py-2 text-[14.5px] leading-6 text-neutral-100 outline-none placeholder:text-neutral-600"
+              className="flex-1 bg-transparent px-1.5 py-2 text-[14.5px] leading-6 text-neutral-100 outline-none placeholder:text-neutral-600 resize-none"
+              onInput={handleInput}
             />
 
             <button

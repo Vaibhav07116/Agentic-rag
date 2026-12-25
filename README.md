@@ -138,6 +138,42 @@ cp .env.example .env          # fill in the values below
   `postgresql://postgres.<ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres`
   (session mode, port 5432 — it supports prepared statements).
 
+### Google sign-in (optional)
+
+Google login is handled by Supabase, not by the FastAPI app. Each deployment
+needs its own Google OAuth client:
+
+1. **Google Cloud Console → APIs & Services → OAuth consent screen**: choose
+   *External*, set an app name and support email, and add your Google account
+   under **Test users** while the app is in *Testing*.
+2. **Credentials → Create credentials → OAuth client ID → Web application**:
+   - Authorized JavaScript origin: `http://localhost:5173`
+   - Authorized redirect URI:
+     `https://<project-ref>.supabase.co/auth/v1/callback`
+3. **Supabase → Authentication → Providers → Google**: enable the provider and
+   paste the client ID and secret. The callback URL shown there must match the
+   redirect URI above.
+4. Reload the app. The Google button stays disabled until
+   `GET /auth/v1/settings` reports `external.google = true`.
+
+Login only asks for `openid`, `email` and `profile`. The Gmail connector below
+is a separate consent and is not enabled by this step.
+
+### Gmail connector (optional)
+
+Gmail is real and read-only, but it stays off until all of these are set:
+
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, with
+  `http://localhost:5173/api/integrations/google/callback` added to the same
+  Google OAuth client's authorized redirect URIs.
+- `TOKEN_ENCRYPTION_KEY` (generated once; losing it means users reconnect).
+- `SENSITIVE_LLM_API_KEY` for a no-training provider (Groq by default), because
+  mailbox content must never go to a provider that trains on inputs.
+
+While the OAuth app is in *Testing*, only test users can connect, and
+`gmail.readonly` is a restricted scope: public use needs Google verification
+and likely a CASA assessment.
+
 ### Database and demo data
 
 ```bash
@@ -350,16 +386,16 @@ render.yaml      Render blueprint
 
 ## Honest limitations
 
-- **The Gmail/Notion/Jira connectors are typed stubs.** Their canned items
-  are fabricated text, and a live check showed the model citing them as
-  evidence, so they are **off by default** (`USE_MOCK_CONNECTORS=false`).
-  The demo answers from the seeded documents only. Real OAuth connectors
-  replace the mock registry; the retrieval, citation and streaming
-  machinery is real.
+- **Notion and Jira are typed stubs.** Their canned items are fabricated text,
+  and a live check showed the model citing them as evidence, so they are
+  **off by default** (`USE_MOCK_CONNECTORS=false`). Gmail is different: it is a
+  real, read-only OAuth connector, disabled until the credentials and the
+  no-training provider are configured.
 - **The per-IP limiter is in-process.** It assumes one API instance, which is
   what the free tier provides. Horizontal scaling needs Redis or Postgres.
 - **The free Gemini tier may use inputs to improve Google's products.** Demo
-  data is fictional; do not connect a real mailbox without disclosing that.
+  data is fictional. Gmail answers deliberately use a separate no-training
+  provider and stay disabled if it is not configured.
 - **The eval set is small.** 25 cases over 14 documents catches regressions
   and grounding failures, but it is not a benchmark of answer quality.
 - **Citation support is checked structurally, not semantically.** The server
