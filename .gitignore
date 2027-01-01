@@ -29,6 +29,7 @@ dist/
 
 # ── Node / frontend (Phase 3) ────────────────────────────────────────
 node_modules/
+/frontend/Agentic-rag/
 .vite/
 .next/
 out/
