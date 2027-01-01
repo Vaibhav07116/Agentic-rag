@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from typing import Any
 
@@ -97,10 +96,6 @@ class FakeStream:
             yield {"type": "done", "result": self.result}
 
 
-async def drain(iterator) -> list[Any]:
-    return [chunk async for chunk in iterator]
-
-
 def run_ask(monkeypatch, stream: FakeStream) -> list[str]:
     order: list[str] = []
     thread_id = uuid.uuid4()
@@ -121,12 +116,22 @@ def run_ask(monkeypatch, stream: FakeStream) -> list[str]:
     )
     monkeypatch.setattr(routes_ask, "build_orchestrator", lambda *a, **k: stream)
 
+    # This test is about the route's quota refund and persistence behavior.
+    # Starlette wraps sync SSE generators in AnyIO's worker pool. That pool
+    # blocks in this test runtime, so capture the generator directly here; the
+    # API integration suite separately checks SSE framing through TestClient.
+    class CapturedResponse:
+        def __init__(self, content, **_kwargs):
+            self.body_iterator = content
+
+    monkeypatch.setattr(routes_ask, "StreamingResponse", CapturedResponse)
+
     response = routes_ask.ask(
         AskRequest(question="What is the policy?"),
         make_request(),
         CurrentUser(id=uuid.uuid4(), email=None, is_anonymous=True),
     )
-    asyncio.run(drain(response.body_iterator))
+    list(response.body_iterator)
     return order
 
 

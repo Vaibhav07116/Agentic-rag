@@ -20,36 +20,40 @@ export interface StreamingState {
 interface Props {
   messages: Message[];
   streaming: StreamingState | null;
+  documentSuggestions: { title: string; questions: string[] } | null;
   error: string | null;
   activeMarker: number | null;
   onCite: (marker: number) => void;
   onExample: (question: string) => void;
+  onSuggestedQuestion: (question: string) => void;
 }
 
 const EXAMPLES = [
   {
-    tag: "Timeline",
-    question: "When is the Atlas cutover, and what could delay it?",
+    tag: "Decisions",
+    question: "Summarize the key decisions in my documents.",
   },
   {
-    tag: "Blocker",
-    question: "What is blocking ATLAS-142?",
+    tag: "Deadlines",
+    question: "What deadlines are mentioned in my workspace?",
   },
   {
-    tag: "Findings",
-    question: "What did the cutover rehearsal find?",
+    tag: "Risks",
+    question: "What blockers or open risks are listed?",
   },
 ];
 
-const SOURCE_FAMILIES = ["Gmail", "Notion", "Jira", "Uploads"];
+const CAPABILITIES = ["PDF & text uploads", "Gmail · optional", "Cited answers"];
 
 export default function Chat({
   messages,
   streaming,
+  documentSuggestions,
   error,
   activeMarker,
   onCite,
   onExample,
+  onSuggestedQuestion,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -58,7 +62,7 @@ export default function Chat({
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
   }, [messages.length, streaming?.answer, streaming?.status, error]);
 
-  const empty = messages.length === 0 && !streaming;
+  const empty = messages.length === 0 && !streaming && !documentSuggestions;
 
   async function copyMessage(key: string, text: string) {
     try {
@@ -87,11 +91,11 @@ export default function Chat({
             <div className="relative">
               <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/70 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-neutral-400 backdrop-blur">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]" />
-                13 sources indexed
+                Answers grounded in your sources
               </span>
 
               <h2 className="mx-auto mt-6 max-w-2xl text-[34px] font-semibold leading-[1.08] tracking-[-0.03em] text-white sm:text-5xl">
-                {["Ask", "your", "documents", "anything."].map(
+                {["Ask", "your", "workspace.", "Get", "cited", "answers."].map(
                   (word, index) => (
                     <span
                       key={word}
@@ -111,7 +115,7 @@ export default function Chat({
                 className="hero-fade mx-auto mt-4 max-w-lg text-balance text-[14px] leading-relaxed text-neutral-500"
                 style={{ animationDelay: "560ms" }}
               >
-                Search, understand, and discover insights from all your files.
+                Ask about uploaded PDFs and text, or connect Gmail for questions about your mail. Atlas cites the evidence it finds and says when it cannot verify an answer.
               </p>
             </div>
 
@@ -146,7 +150,7 @@ export default function Chat({
               className="hero-fade relative mt-6 flex flex-wrap items-center justify-center gap-1.5"
               style={{ animationDelay: "920ms" }}
             >
-              {SOURCE_FAMILIES.map((family) => (
+              {CAPABILITIES.map((family) => (
                 <span
                   key={family}
                   className="rounded-full border border-line/70 bg-surface/40 px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider text-neutral-600"
@@ -219,6 +223,26 @@ export default function Chat({
               </div>
             );
           })}
+
+          {documentSuggestions && !streaming && (
+            <section aria-label={`Suggested questions about ${documentSuggestions.title}`}>
+              <h3 className="mb-3 pl-7 text-[12px] font-medium text-neutral-400">
+                Try asking about {documentSuggestions.title}
+              </h3>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {documentSuggestions.questions.map((question) => (
+                  <button
+                    key={question}
+                    type="button"
+                    onClick={() => onSuggestedQuestion(question)}
+                    className="card-lift rounded-xl border border-line bg-surface/60 p-3 text-left text-[12px] leading-snug text-neutral-400 transition hover:-translate-y-0.5 hover:border-neutral-700 hover:bg-surface hover:text-neutral-200"
+                  >
+                    {question}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
 
           {streaming && (
             <div className="animate-fade-up">

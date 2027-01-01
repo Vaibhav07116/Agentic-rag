@@ -10,6 +10,7 @@ interface Props {
   threadId: string | null;
   onClose: () => void;
   onThreadCreated: (threadId: string) => void;
+  onSuggestedQuestions: (title: string, questions: string[]) => void;
   onChanged?: (threadId: string) => void;
 }
 
@@ -23,6 +24,7 @@ export default function DocumentsPanel({
   threadId,
   onClose,
   onThreadCreated,
+  onSuggestedQuestions,
   onChanged,
 }: Props) {
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
@@ -114,6 +116,12 @@ export default function DocumentsPanel({
       );
       await refresh(result.thread_id);
       onChanged?.(result.thread_id);
+      if (result.suggested_questions.length > 0) {
+        onSuggestedQuestions(result.title, result.suggested_questions);
+        onClose();
+      } else {
+        setNotice("Document indexed. You can ask about it in the chat.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add the document.");
     } finally {

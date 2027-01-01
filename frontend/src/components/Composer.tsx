@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useState, type InputEvent, type KeyboardEvent } from "react";
 
 import { ArrowUp, Paperclip } from "./Icons";
 
@@ -26,8 +26,8 @@ export default function Composer({ onSend, onAttach, disabled }: Props) {
     }
   }
 
-  function handleInput(event: ChangeEvent<HTMLTextAreaElement>) {
-    const textarea = event.target;
+  function handleInput(event: InputEvent<HTMLTextAreaElement>) {
+    const textarea = event.currentTarget;
     const paddingTop = parseInt(window.getComputedStyle(textarea).paddingTop);
     const paddingBottom = parseInt(window.getComputedStyle(textarea).paddingBottom);
     const fontSize = parseInt(window.getComputedStyle(textarea).fontSize);
@@ -45,9 +45,9 @@ export default function Composer({ onSend, onAttach, disabled }: Props) {
     );
     // Reset to 1 row when the field is cleared, otherwise grow only after
     // the user has typed at least two characters.
-    if (event.target.value.length === 0) {
+    if (textarea.value.length === 0) {
       setRows(1);
-    } else if (event.target.value.length > 1 && newRows !== rows) {
+    } else if (textarea.value.length > 1 && newRows !== rows) {
       setRows(newRows);
     }
   }

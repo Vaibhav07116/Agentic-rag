@@ -4,6 +4,7 @@ import type {
   DocumentSummary,
   Fact,
   GmailStatus,
+  ProviderStatus,
   Health,
   Message,
   StreamEvent,
@@ -91,6 +92,13 @@ export const startGmailConnect = () =>
 export const disconnectGmail = () =>
   sameOrigin<void>("/api/integrations/gmail", { method: "DELETE" });
 
+export const getProviderStatus = (provider: "notion" | "jira") =>
+  sameOrigin<ProviderStatus>(`/api/integrations/${provider}`);
+export const startProviderConnect = (provider: "notion" | "jira") =>
+  sameOrigin<{ authorize_url: string; expires_in: number }>(`/api/integrations/${provider}/start`);
+export const disconnectProvider = (provider: "notion" | "jira") =>
+  sameOrigin<void>(`/api/integrations/${provider}`, { method: "DELETE" });
+
 // ── threads ──────────────────────────────────────────────────────────
 
 export const listThreads = () =>
@@ -130,6 +138,7 @@ export interface DocumentUploadResult {
   title: string;
   chunks: number;
   total_chunks: number;
+  suggested_questions: string[];
 }
 
 export const listDocuments = (threadId: string) =>
@@ -185,6 +194,7 @@ export async function askStream(
   question: string,
   threadId: string | null,
   onEvent: (event: StreamEvent) => void,
+  timezone = "UTC",
   signal?: AbortSignal,
 ): Promise<AskResult | null> {
   const response = await fetch(`${API_URL}/api/ask`, {
@@ -195,7 +205,7 @@ export async function askStream(
       "Content-Type": "application/json",
       Accept: "text/event-stream",
     },
-    body: JSON.stringify({ question, thread_id: threadId }),
+    body: JSON.stringify({ question, thread_id: threadId, timezone }),
   });
 
   if (!response.ok) {

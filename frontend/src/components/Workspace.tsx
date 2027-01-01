@@ -21,6 +21,23 @@ import {
 import { supabase } from "../lib/supabase";
 import type { DocumentSummary, Message, Source, Thread } from "../lib/types";
 
+function validTimezone(value: string | null): value is string {
+  if (!value) return false;
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function initialTimezone(): string {
+  const saved = localStorage.getItem("atlas.date-timezone");
+  if (validTimezone(saved)) return saved;
+  const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return validTimezone(browser) ? browser : "UTC";
+}
+
 function errorText(cause: unknown): string {
   if (cause instanceof ApiError) return cause.message;
   if (cause instanceof Error) return cause.message;
@@ -38,12 +55,22 @@ export default function Workspace({ session }: { session: Session }) {
   const [documentsOpen, setDocumentsOpen] = useState(false);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [gmailResult, setGmailResult] = useState<string | null>(null);
+  const [providerResult, setProviderResult] = useState<{ provider: "notion" | "jira"; result: string } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
   const [documentsRetrieved, setDocumentsRetrieved] = useState<number | null>(null);
   const [retrievedSources, setRetrievedSources] = useState<Source[]>([]);
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
   const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentSuggestions, setDocumentSuggestions] = useState<{
+    title: string;
+    questions: string[];
+  } | null>(null);
+  const [dateTimezone, setDateTimezone] = useState(initialTimezone);
+
+  useEffect(() => {
+    localStorage.setItem("atlas.date-timezone", dateTimezone);
+  }, [dateTimezone]);
 
   const refreshThreads = useCallback(async () => {
     try {
@@ -90,10 +117,15 @@ export default function Workspace({ session }: { session: Session }) {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const result = params.get("gmail");
-    if (!result) return;
-    setGmailResult(result);
+    const notionResult = params.get("notion");
+    const jiraResult = params.get("jira");
+    if (!result && !notionResult && !jiraResult) return;
+    if (result) setGmailResult(result);
+    if (notionResult || jiraResult) setProviderResult({ provider: notionResult ? "notion" : "jira", result: notionResult ?? jiraResult ?? "" });
     setConnectionsOpen(true);
     params.delete("gmail");
+    params.delete("notion");
+    params.delete("jira");
     const query = params.toString();
     window.history.replaceState(
       {},
@@ -104,6 +136,7 @@ export default function Workspace({ session }: { session: Session }) {
 
   async function selectThread(id: string) {
     setActiveId(id);
+    setDocumentSuggestions(null);
     setError(null);
     setActiveMarker(null);
     setDocumentsRetrieved(null);
@@ -119,6 +152,7 @@ export default function Workspace({ session }: { session: Session }) {
 
   const newThread = useCallback(() => {
     setActiveId(null);
+    setDocumentSuggestions(null);
     setMessages([]);
     setError(null);
     setActiveMarker(null);
@@ -162,6 +196,7 @@ export default function Workspace({ session }: { session: Session }) {
   }
 
   async function ask(question: string) {
+    setDocumentSuggestions(null);
     setError(null);
     setActiveMarker(null);
     setDocumentsRetrieved(null);
@@ -206,6 +241,9 @@ export default function Workspace({ session }: { session: Session }) {
             ]);
             setDocumentsRetrieved(event.result.documents_retrieved);
             setRetrievedSources(event.result.sources);
+            if (event.result.errors && event.result.errors.length > 0) {
+              setError(event.result.errors.join(" · "));
+            }
             setStreaming(null);
             void refreshThreads();
             break;
@@ -215,7 +253,7 @@ export default function Workspace({ session }: { session: Session }) {
             setStreaming(null);
             break;
         }
-      });
+      }, dateTimezone);
 
       if (!result) {
         setError("The stream ended before the answer was completed.");
@@ -341,10 +379,12 @@ export default function Workspace({ session }: { session: Session }) {
         <Chat
           messages={messages}
           streaming={streaming}
+          documentSuggestions={documentSuggestions}
           error={error}
           activeMarker={activeMarker}
           onCite={setActiveMarker}
           onExample={(question) => void ask(question)}
+          onSuggestedQuestion={(question) => void ask(question)}
         />
 
         <Composer
@@ -373,7 +413,13 @@ export default function Workspace({ session }: { session: Session }) {
         threadId={activeId}
         onClose={() => setDocumentsOpen(false)}
         onThreadCreated={handleThreadCreated}
-        onChanged={(threadId) => void refreshDocuments(threadId)}
+        onSuggestedQuestions={(title, questions) =>
+          setDocumentSuggestions({ title, questions })
+        }
+        onChanged={(threadId) => {
+          setDocumentSuggestions(null);
+          void refreshDocuments(threadId);
+        }}
       />
 
       <ConnectionsPanel
@@ -381,6 +427,10 @@ export default function Workspace({ session }: { session: Session }) {
         onClose={() => setConnectionsOpen(false)}
         result={gmailResult}
         onDismissResult={() => setGmailResult(null)}
+        dateTimezone={dateTimezone}
+        onDateTimezoneChange={setDateTimezone}
+        providerResult={providerResult}
+        onDismissProviderResult={() => setProviderResult(null)}
       />
     </div>
   );

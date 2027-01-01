@@ -22,18 +22,49 @@ import base64
 import binascii
 import html
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from html.parser import HTMLParser
 from typing import Any, ClassVar
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.connectors.base import SourceItem
-from app.core.sensitive import is_sensitive_email, redact_sensitive_text
+from app.connectors.base import (
+    SourceItem,
+    extract_search_terms,
+    score_text_match,
+    select_source_query,
+)
+from app.connectors.gmail_dates import is_email_count_request, parse_email_count_request
+from app.core.secrets import SecretError
+from app.core.sensitive import is_secret_request, is_sensitive_email, redact_sensitive_text
 
 GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
 GOOGLE_OAUTH_ENDPOINT = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+_COUNT_PAGE_SIZE = 500
+_COUNT_PAGE_LIMIT = 100
+_LATEST_EMAIL_RE = re.compile(
+    r"\b(?:latest|most\s+recent|newest|last|recent)\b.{0,50}\b(?:e-?mails?|mails?|messages?)\b"
+    r"|\b(?:e-?mails?|mails?|messages?)\b.{0,50}\b(?:latest|most\s+recent|newest|last|recent)\b",
+    re.IGNORECASE,
+)
+_GMAIL_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "email", "emails", "e-mail", "e-mails", "mail", "mails",
+        "message", "messages", "inbox", "mailbox", "gmail",
+        "subject", "sender", "senders", "received", "sent", "unread",
+    }
+)
+_GMAIL_OPERATOR_RE = re.compile(
+    r'(?:^|\s)(?:from|to|cc|bcc|subject|after|before|older_than|newer_than|in|is|has|label):|"',
+    re.IGNORECASE,
+)
+_PRONOUN_FOLLOWUP_RE = re.compile(
+    r"\b(?:it|its|they|them|their|that|this|those|these|she|he|her|his|earlier|previous|above)\b",
+    re.IGNORECASE,
+)
 
 
 class GmailError(RuntimeError):
@@ -160,6 +191,7 @@ def gmail_search_tool(
     max_messages: int = 5,
     body_chars: int = 4000,
     lookback_days: int = 365,
+    timezone: str = "UTC",
 ) -> Any:
     """Build the `(query, subtasks) -> dict` callable the orchestrator runs.
 
@@ -174,10 +206,19 @@ def gmail_search_tool(
     from app.db import repository
 
     def tool(query: str, subtasks: list[str]) -> dict[str, Any]:
+        if is_secret_request(query):
+            raise GmailError(
+                "I cannot retrieve one-time codes, passwords, or security credentials from Gmail."
+            )
         credential = repository.get_oauth_credential(user_id, "gmail")
         if credential is None:
             raise GmailAuthError("Gmail is not connected.")
-        refresh_token = decrypt_secret(credential["encrypted_refresh_token"])
+        try:
+            refresh_token = decrypt_secret(credential["encrypted_refresh_token"])
+        except SecretError as exc:
+            raise GmailAuthError(
+                "Stored Gmail credential could not be decrypted. Reconnect Gmail."
+            ) from exc
         access_token = refresh_access_token(
             refresh_token, client_id=client_id, client_secret=client_secret
         )
@@ -187,7 +228,43 @@ def gmail_search_tool(
             body_chars=body_chars,
             lookback_days=lookback_days,
         )
-        items = connector.search(query, limit=max_messages)
+        count_text = "\n".join([query, *subtasks])
+        count_request = parse_email_count_request(count_text, timezone)
+        if count_request is not None:
+            day, direction = count_request
+            count = connector.count_on_date(day, timezone=timezone, direction=direction)
+            direction_text = {
+                "received": "received (excluding sent mail)",
+                "sent": "sent",
+                "all": "sent or received",
+            }[direction]
+            date_text = day.isoformat()
+            search_query = connector._count_query(day, timezone=timezone, direction=direction)
+            item = SourceItem(
+                id=f"gmail:count:{day.isoformat()}:{direction}",
+                title=f"Gmail count for {date_text}",
+                content=(
+                    f"Exactly {count} Gmail messages were {direction_text} on {date_text} "
+                    f"in timezone {timezone}. Spam, trash, and drafts are excluded."
+                ),
+                source="gmail",
+                occurred_at=datetime.combine(
+                    day, time.min, tzinfo=ZoneInfo(timezone)
+                ).isoformat(),
+                uri=f"https://mail.google.com/mail/u/0/#search/{quote(search_query, safe='')}",
+                kind="message_count",
+            )
+            return {"source": "gmail", "items": [item.to_tool_item()]}
+        if is_email_count_request(count_text):
+            raise GmailError(
+                "For an exact Gmail count, include one calendar date, such as "
+                "25 November or 2026-11-25."
+            )
+
+        effective_query = _effective_gmail_query(query, subtasks)
+        items = connector.search(effective_query, limit=max_messages)
+        if _LATEST_EMAIL_RE.search(query):
+            items.sort(key=lambda item: item.occurred_at or "", reverse=True)
         return {"source": "gmail", "items": [item.to_tool_item() for item in items]}
 
     return tool
@@ -209,12 +286,16 @@ class _TextExtractor(HTMLParser):
             self._skip_depth += 1
         elif tag in {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4"}:
             self._block = True
+        elif tag in {"td", "th"} and self.parts and not self.parts[-1].endswith((" ", "\n")):
+            self.parts.append(" ")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in self._SKIP and self._skip_depth:
             self._skip_depth -= 1
         elif tag in {"p", "div", "li", "tr", "h1", "h2", "h3", "h4"}:
             self._block = True
+        elif tag in {"td", "th"} and self.parts and not self.parts[-1].endswith((" ", "\n")):
+            self.parts.append(" ")
 
     def handle_data(self, data: str) -> None:
         if self._skip_depth:
@@ -255,9 +336,9 @@ def _walk_parts(payload: dict[str, Any]) -> tuple[list[str], list[str]]:
         data = part.get("body", {}).get("data")
         if data:
             text = _decode_base64url(data)
-            if mime == "text/plain":
+            if mime.startswith("text/plain"):
                 plain.append(text)
-            elif mime == "text/html":
+            elif mime.startswith("text/html"):
                 rich.append(text)
             elif not mime and text:
                 plain.append(text)
@@ -270,13 +351,43 @@ def _walk_parts(payload: dict[str, Any]) -> tuple[list[str], list[str]]:
 
 def _extract_body(payload: dict[str, Any], max_chars: int) -> str:
     plain, rich = _walk_parts(payload)
-    if plain:
-        body = "\n".join(part.strip() for part in plain if part.strip())
-    elif rich:
-        body = "\n".join(html_to_text(part) for part in rich if part.strip())
+    plain_parts = [part.strip() for part in plain if part.strip()]
+    if plain_parts:
+        body = "\n".join(plain_parts)
     else:
-        return ""
+        rich_parts = [html_to_text(part) for part in rich if part.strip()]
+        body = "\n".join(part for part in rich_parts if part)
     return body[:max_chars]
+
+
+def _effective_gmail_query(query: str, subtasks: list[str]) -> str:
+    """Resolve follow-up mail questions using Gmail-relevant subtasks."""
+    raw = (query or "").strip()
+    if _GMAIL_OPERATOR_RE.search(raw):
+        return raw
+    terms = extract_search_terms(raw, extra_stopwords=_GMAIL_STOPWORDS)
+    if terms and not _PRONOUN_FOLLOWUP_RE.search(raw):
+        return raw
+    if _LATEST_EMAIL_RE.search(raw) and not terms and not _PRONOUN_FOLLOWUP_RE.search(raw):
+        return raw
+    combined = select_source_query("gmail", raw, subtasks)
+    return combined or raw
+
+
+def _shape_gmail_query(query: str) -> tuple[str, list[str]]:
+    """Turn a natural-language question into (gmail_q, search_terms)."""
+    raw = (query or "").strip()
+    if not raw:
+        return "", []
+    if _GMAIL_OPERATOR_RE.search(raw):
+        return raw, []
+
+    terms = extract_search_terms(raw, extra_stopwords=_GMAIL_STOPWORDS)
+    unread = bool(re.search(r"\bunread\b", raw, re.IGNORECASE))
+    if not terms:
+        return ("is:unread" if unread else ""), []
+    prefix = "is:unread " if unread else ""
+    return f"{prefix}{' '.join(terms)}".strip(), terms
 
 
 def _headers(payload: dict[str, Any]) -> dict[str, str]:
@@ -320,19 +431,36 @@ class GmailConnector:
 
     def search(self, query: str, *, limit: int = 5) -> list[SourceItem]:
         limit = max(1, min(limit, self.max_messages))
-        params = {
-            "q": self._search_query(query),
-            # Over-fetch a little: sensitive messages are dropped after parsing,
-            # and a page of five OTP emails would otherwise return nothing.
-            "maxResults": min(limit * 3, 15),
-            "includeSpamTrash": "false",
-        }
-        listing = self._request("messages", params)
+        gmail_query, terms = _shape_gmail_query(query)
+        max_results = min(limit * 3, 15)
+        listing = self._request(
+            "messages",
+            {
+                "q": self._search_query(gmail_query),
+                # Over-fetch a little: sensitive messages are dropped after parsing,
+                # and a page of five OTP emails would otherwise return nothing.
+                "maxResults": max_results,
+                "includeSpamTrash": "false",
+            },
+        )
         messages = listing.get("messages") or []
+        if not messages and len(terms) >= 2:
+            unread_prefix = "is:unread " if gmail_query.startswith("is:unread ") else ""
+            or_query = f"{unread_prefix}({' OR '.join(terms[:6])})".strip()
+            listing = self._request(
+                "messages",
+                {
+                    "q": self._search_query(or_query),
+                    "maxResults": max_results,
+                    "includeSpamTrash": "false",
+                },
+            )
+            messages = listing.get("messages") or []
 
         items: list[SourceItem] = []
+        fetch_cap = max_results if len(terms) >= 2 else limit
         for reference in messages:
-            if len(items) >= limit:
+            if len(items) >= fetch_cap:
                 break
             message_id = reference.get("id")
             if not message_id:
@@ -341,7 +469,72 @@ class GmailConnector:
             item = self._to_item(raw)
             if item is not None:
                 items.append(item)
-        return items
+
+        if terms and not _LATEST_EMAIL_RE.search(query or ""):
+            items.sort(
+                key=lambda item: (
+                    score_text_match(
+                        f"{item.title}\n{item.author or ''}\n{item.content}", terms
+                    ),
+                    item.occurred_at or "",
+                ),
+                reverse=True,
+            )
+        else:
+            items.sort(key=lambda item: item.occurred_at or "", reverse=True)
+        return items[:limit]
+
+    @staticmethod
+    def _count_query(day: date, *, timezone: str, direction: str) -> str:
+        zone = ZoneInfo(timezone)
+        start = datetime.combine(day, time.min, tzinfo=zone)
+        end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone)
+        # Gmail also accepts Unix timestamps in after:/before:. The one-second
+        # subtraction makes a message exactly at local midnight inclusive.
+        terms = [f"after:{int(start.timestamp()) - 1}", f"before:{int(end.timestamp())}"]
+        if direction == "received":
+            terms.append("-in:sent")
+        elif direction == "sent":
+            terms.append("in:sent")
+        terms.extend(("-in:spam", "-in:trash", "-in:draft"))
+        return " ".join(terms)
+
+    def count_on_date(self, day: date, *, timezone: str, direction: str) -> int:
+        """Count every matching message ID without fetching message bodies.
+
+        Gmail's `resultSizeEstimate` is not exact, so this follows page tokens
+        until the result set is exhausted. A defensive page ceiling makes very
+        large queries fail clearly instead of returning a partial count.
+        """
+        if direction not in {"received", "sent", "all"}:
+            raise ValueError("direction must be received, sent, or all")
+        query = self._count_query(day, timezone=timezone, direction=direction)
+        page_token: str | None = None
+        seen_tokens: set[str] = set()
+        total = 0
+
+        for _ in range(_COUNT_PAGE_LIMIT):
+            params: dict[str, Any] = {
+                "q": query,
+                "maxResults": _COUNT_PAGE_SIZE,
+                "includeSpamTrash": "false",
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            listing = self._request("messages", params)
+            total += len(listing.get("messages") or [])
+            next_token = listing.get("nextPageToken")
+            if not next_token:
+                return total
+            if next_token in seen_tokens:
+                raise GmailError("Gmail repeated a page token while counting messages.")
+            seen_tokens.add(next_token)
+            page_token = next_token
+
+        raise GmailError(
+            "This date range returned too many messages to count safely. "
+            "Narrow the date range and try again."
+        )
 
     def _search_query(self, query: str) -> str:
         cleaned = re.sub(r"[\x00-\x1f]+", " ", query or "").strip()[:300]

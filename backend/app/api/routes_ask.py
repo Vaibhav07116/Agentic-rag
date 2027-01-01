@@ -100,7 +100,7 @@ def ask(
             thread["title"] = title
 
     try:
-        orchestrator = build_orchestrator(user.id, thread_id)
+        orchestrator = build_orchestrator(user.id, thread_id, timezone=payload.timezone)
     except Exception:
         # The question was charged but no answer can be produced.
         repository.refund_quota(user.id)

@@ -65,6 +65,7 @@ export interface AskResult {
   unsupported_numbers?: string[];
   insufficient_evidence: boolean;
   documents_retrieved: number;
+  errors?: string[];
 }
 
 export type StreamEvent =
@@ -91,6 +92,18 @@ export interface GmailStatus {
   oauth_configured: boolean;
   sensitive_llm_configured: boolean;
   read_only_scope: string;
+}
+
+export interface ProviderStatus {
+  connected: boolean;
+  account: string | null;
+  scopes: string[];
+  connected_at: string | null;
+  updated_at: string | null;
+  can_connect: boolean;
+  reason: string | null;
+  oauth_configured: boolean;
+  sensitive_llm_configured: boolean;
 }
 
 export interface Health {

@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 
 import Drawer from "./Drawer";
 import { Check, Mail, Plug } from "./Icons";
-import { disconnectGmail, getGmailStatus, startGmailConnect } from "../lib/api";
-import type { GmailStatus } from "../lib/types";
+import { disconnectGmail, disconnectProvider, getGmailStatus, getProviderStatus, startGmailConnect, startProviderConnect } from "../lib/api";
+import type { GmailStatus, ProviderStatus } from "../lib/types";
 
 interface Props {
   open: boolean;
@@ -11,7 +11,30 @@ interface Props {
   /** Short code from `?gmail=` after Google redirects back. */
   result: string | null;
   onDismissResult: () => void;
+  dateTimezone: string;
+  onDateTimezoneChange: (timezone: string) => void;
+  providerResult?: { provider: "notion" | "jira"; result: string } | null;
+  onDismissProviderResult?: () => void;
 }
+
+const COMMON_TIMEZONES = [
+  "UTC",
+  "Asia/Kolkata",
+  "Asia/Dubai",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "America/Los_Angeles",
+  "America/Denver",
+  "America/Chicago",
+  "America/New_York",
+  "America/Toronto",
+  "America/Sao_Paulo",
+  "Australia/Sydney",
+  "Pacific/Auckland",
+];
 
 const RESULTS: Record<string, { ok: boolean; text: string }> = {
   connected: {
@@ -44,6 +67,33 @@ const RESULTS: Record<string, { ok: boolean; text: string }> = {
   },
 };
 
+const PROVIDER_RESULTS: Record<string, { ok: boolean; text: (name: string) => string }> = {
+  connected: {
+    ok: true,
+    text: (name) => `${name} connected successfully.`,
+  },
+  denied: {
+    ok: false,
+    text: (name) => `${name} consent was cancelled. Nothing was connected.`,
+  },
+  invalid_state: {
+    ok: false,
+    text: (name) => `That ${name} connection link expired or belongs to another browser. Start again.`,
+  },
+  exchange_failed: {
+    ok: false,
+    text: (name) => `${name} rejected the token exchange. Try connecting again.`,
+  },
+  no_sites: {
+    ok: false,
+    text: (name) => `No accessible ${name} sites were found for this account.`,
+  },
+  site_selection_required: {
+    ok: false,
+    text: (name) => `${name} returned multiple sites; configure a single site and reconnect.`,
+  },
+};
+
 const SCOPE_LABELS: Record<string, string> = {
   "https://www.googleapis.com/auth/gmail.readonly": "Read mail (gmail.readonly)",
   email: "Account email",
@@ -70,18 +120,26 @@ export default function ConnectionsPanel({
   onClose,
   result,
   onDismissResult,
+  dateTimezone,
+  onDateTimezoneChange,
+  providerResult = null,
+  onDismissProviderResult,
 }: Props) {
   const [status, setStatus] = useState<GmailStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<"connect" | "disconnect" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [providerStatuses, setProviderStatuses] = useState<Record<string, ProviderStatus | null>>({ notion: null, jira: null });
+  const [providerBusy, setProviderBusy] = useState<string | null>(null);
 
   async function refresh() {
     setLoading(true);
     setError(null);
     try {
       setStatus(await getGmailStatus());
+      const providers = await Promise.all([getProviderStatus("notion"), getProviderStatus("jira")]);
+      setProviderStatuses({ notion: providers[0], jira: providers[1] });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load connections.");
     } finally {
@@ -127,10 +185,43 @@ export default function ConnectionsPanel({
     }
   }
 
+  async function connectProvider(provider: "notion" | "jira") {
+    setProviderBusy(`${provider}:connect`);
+    setError(null);
+    try {
+      const { authorize_url } = await startProviderConnect(provider);
+      window.location.assign(authorize_url);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : `Could not connect ${provider}.`);
+      setProviderBusy(null);
+    }
+  }
+
+  async function disconnectProviderAccount(provider: "notion" | "jira") {
+    setProviderBusy(`${provider}:disconnect`);
+    setError(null);
+    try {
+      await disconnectProvider(provider);
+      const refreshed = await getProviderStatus(provider);
+      setProviderStatuses((current) => ({ ...current, [provider]: refreshed }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : `Could not disconnect ${provider}.`);
+    } finally {
+      setProviderBusy(null);
+    }
+  }
+
   const banner = result
     ? (RESULTS[result] ?? {
         ok: false,
         text: "The Gmail connection did not complete. Try again.",
+      })
+    : null;
+  const providerTitle = providerResult?.provider === "notion" ? "Notion" : "Jira";
+  const providerBanner = providerResult
+    ? (PROVIDER_RESULTS[providerResult.result] ?? {
+        ok: false,
+        text: (name: string) => `${name} connection did not complete. Try again.`,
       })
     : null;
   const connectedAt = formatDate(status?.connected_at ?? null);
@@ -161,6 +252,26 @@ export default function ConnectionsPanel({
           >
             dismiss
           </button>
+        </div>
+      )}
+      {providerBanner && (
+        <div
+          className={`mb-3 flex items-start gap-2 rounded-xl border px-3 py-2.5 text-[11px] leading-relaxed ${
+            providerBanner.ok
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+              : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+          }`}
+        >
+          <p className="min-w-0 flex-1">{providerBanner.text(providerTitle)}</p>
+          {onDismissProviderResult && (
+            <button
+              onClick={onDismissProviderResult}
+              aria-label="Dismiss provider message"
+              className="shrink-0 font-mono text-[9px] uppercase tracking-wider opacity-70 transition hover:opacity-100"
+            >
+              dismiss
+            </button>
+          )}
         </div>
       )}
 
@@ -223,9 +334,9 @@ export default function ConnectionsPanel({
             </div>
           )}
 
-          {!connected && !loading && status && !status.can_connect && (
+          {!connected && !loading && status && status.reason && (
             <p className="rounded-lg border border-amber-500/25 bg-amber-500/[0.07] px-2.5 py-2 text-[11px] leading-relaxed text-amber-200/90">
-              {status.reason ?? "This connection is not available yet."}
+              {status.reason}
             </p>
           )}
 
@@ -282,6 +393,27 @@ export default function ConnectionsPanel({
       </div>
 
       <div className="mt-3 rounded-xl border border-line bg-surface/40 p-3.5">
+        <label className="flex items-center justify-between gap-3">
+          <span className="text-[11px] text-neutral-400">Timezone for email date questions</span>
+          <select
+            aria-label="Timezone for email date questions"
+            value={dateTimezone}
+            onChange={(event) => onDateTimezoneChange(event.target.value)}
+            className="max-w-[180px] rounded-lg border border-line bg-surface px-2 py-1.5 text-[10px] text-neutral-300 outline-none focus:border-neutral-600"
+          >
+            {[...new Set([dateTimezone, ...COMMON_TIMEZONES])].map((timezone) => (
+              <option key={timezone} value={timezone}>
+                {timezone.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="mt-1.5 text-[10px] leading-relaxed text-neutral-600">
+          Used to define calendar days when counting Gmail messages.
+        </p>
+      </div>
+
+      <div className="mt-3 rounded-xl border border-line bg-surface/40 p-3.5">
         <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-neutral-600">
           How mail is handled
         </p>
@@ -301,30 +433,30 @@ export default function ConnectionsPanel({
         </ul>
       </div>
 
-      <div className="mt-3 space-y-1.5">
-        <p className="px-1 font-mono text-[9px] uppercase tracking-[0.16em] text-neutral-600">
-          Up next
-        </p>
-        {[
-          { name: "Notion", note: "Search pages and databases" },
-          { name: "Jira", note: "Search issues and project updates" },
-        ].map((connector) => (
-          <div
-            key={connector.name}
-            className="flex items-center gap-2.5 rounded-xl border border-line/70 bg-surface/30 px-3 py-2.5"
-          >
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-line bg-surface text-neutral-700">
-              <Plug className="h-3.5 w-3.5" />
+      <div className="mt-3 space-y-2">
+        {(["notion", "jira"] as const).map((provider) => {
+          const providerStatus = providerStatuses[provider];
+          const title = provider === "notion" ? "Notion" : "Jira";
+          return <div key={provider} className="rounded-xl border border-line bg-surface/50">
+            <div className="flex items-start gap-3 border-b border-line/70 p-3.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-surface text-neutral-400"><Plug className="h-4.5 w-4.5" /></div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2"><p className="text-[13px] font-medium text-neutral-100">{title}</p><span className={`rounded-full border px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider ${providerStatus?.connected ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "border-line bg-surface text-neutral-500"}`}>{providerStatus?.connected ? "connected" : "not connected"}</span><span className="ml-auto rounded border border-line px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider text-neutral-600">read-only</span></div>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-neutral-500">{provider === "notion" ? "Search pages shared with this integration and use their content as cited evidence." : "Search issues visible to your Atlassian account and use their details as cited evidence."}</p>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-[12px] text-neutral-400">{connector.name}</p>
-              <p className="text-[10px] text-neutral-700">{connector.note}</p>
+            <div className="space-y-2.5 p-3.5">
+              {providerStatus?.connected && <p className="truncate text-[11px] text-neutral-300">{providerStatus.account ?? `${title} workspace`}</p>}
+              {!providerStatus?.connected && providerStatus?.reason && (
+                <p className="rounded-lg border border-amber-500/25 bg-amber-500/[0.07] px-2.5 py-2 text-[11px] leading-relaxed text-amber-200/90">
+                  {providerStatus.reason}
+                </p>
+              )}
+              {providerStatus && <button onClick={() => providerStatus.connected ? void disconnectProviderAccount(provider) : void connectProvider(provider)} disabled={providerBusy !== null || (!providerStatus.connected && !providerStatus.can_connect)} className="rounded-lg border border-line bg-surface px-3 py-1.5 text-[11px] font-medium text-neutral-300 transition hover:border-neutral-700 hover:text-white disabled:cursor-not-allowed disabled:opacity-50">{providerBusy === `${provider}:connect` ? "Opening…" : providerBusy === `${provider}:disconnect` ? "Disconnecting…" : providerStatus.connected ? `Disconnect ${title}` : `Connect ${title}`}</button>}
+              {!providerStatus && <p className="font-mono text-[9px] uppercase tracking-wider text-neutral-600">checking connection…</p>}
             </div>
-            <span className="rounded border border-line px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider text-neutral-700">
-              soon
-            </span>
-          </div>
-        ))}
+          </div>;
+        })}
       </div>
     </Drawer>
   );

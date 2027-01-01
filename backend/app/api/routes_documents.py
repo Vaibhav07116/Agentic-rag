@@ -27,6 +27,7 @@ from app.api.schemas import DocumentCreate
 from app.core.llm import get_llm
 from app.core.pdf import PdfTextError, extract_text
 from app.core.rag import Document, RAGPipeline
+from app.core.suggestions import document_questions
 from app.db import repository
 from app.db.vector_store import PgVectorStore
 
@@ -92,6 +93,7 @@ def _ingest_text(
         "chunks": chunks,
         "total_chunks": store.count(),
         "embedding_model": llm.embedding_model,
+        "suggested_questions": document_questions(llm, title, content),
     }
 
 

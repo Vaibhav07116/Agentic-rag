@@ -59,7 +59,10 @@ PRESETS: dict[str, dict[str, str]] = {
     },
     "groq": {
         "base_url": "https://api.groq.com/openai/v1",
-        "model": "llama-3.3-70b-versatile",
+        # Groq shut down llama-3.3-70b-versatile on 2026-08-16. GPT-OSS 120B
+        # is their documented replacement and supports JSON object mode used
+        # by the planner and document-question suggestions.
+        "model": "openai/gpt-oss-120b",
         "embedding_model": "",  # Groq serves no embeddings
         "key_hint": "https://console.groq.com/keys",
     },
@@ -219,18 +222,22 @@ class LLMClient:
     # ── request building ─────────────────────────────────────────────
 
     def _thinking_params(self) -> dict[str, Any]:
-        """Thinking controls, for Gemini 3+ only.
+        """Thinking controls for reasoning models (Gemini 3+ and OpenAI GPT-OSS).
 
-        Gemini 3/4 models cannot disable thinking, and thinking tokens are
-        billed as output. Left at the default, a "summarise this" call can
-        spend more tokens thinking than answering. We pin it low and make it
-        configurable. Other providers do not understand the field.
+        These models spend output budget on internal reasoning, so an uncapped
+        planner call can exhaust `max_tokens` before emitting any text.
         """
-        if "gemini" not in self.model.lower():
+        lowered = self.model.lower()
+        is_gemini = "gemini" in lowered
+        is_gpt_oss = "gpt-oss" in lowered
+        if not (is_gemini or is_gpt_oss):
             return {}
         effort = self.settings.reasoning_effort
         if not effort:
             return {}
+        if is_gpt_oss and effort == "minimal":
+            # Groq's gpt-oss models accept low/medium/high only.
+            effort = "low"
         if self._supports_reasoning_kwarg:
             return {"reasoning_effort": effort}
         return {"extra_body": {"reasoning_effort": effort}}

@@ -97,3 +97,56 @@ def test_response_without_a_source_list_falls_back():
 
     assert result["selected_tools"] == ["jira"]
     assert "Tool selection: keyword fallback" in result["logs"]
+
+
+def test_mail_question_forces_live_gmail_if_planner_omits_it():
+    orchestrator, _ = _orchestrator({"sources": ["notion"]}, ["gmail", "notion"])
+
+    result = orchestrator._select_tools(
+        {
+            "query": "Find my latest email and tell me its subject and sender.",
+            "subtasks": ["Find relevant workspace information."],
+        }
+    )
+
+    assert result["selected_tools"] == ["notion", "gmail"]
+
+
+def test_notion_and_jira_explicit_mentions_force_selection():
+    orchestrator, _ = _orchestrator({"sources": ["gmail"]}, ["gmail", "notion", "jira"])
+
+    notion_result = orchestrator._select_tools(
+        {"query": "Check Notion for the onboarding guide", "subtasks": ["Look up onboarding"]}
+    )
+    jira_result = orchestrator._select_tools(
+        {"query": "What is the status of ATLAS-142?", "subtasks": ["Check ticket status"]}
+    )
+
+    assert "notion" in notion_result["selected_tools"]
+    assert "jira" in jira_result["selected_tools"]
+
+
+def test_decomposition_uses_history_to_resolve_follow_up_searches():
+    orchestrator, llm = _orchestrator(
+        {"subtasks": ["Search the Atlas project brief for its fixed cutover deadline."]},
+        ["notion"],
+    )
+
+    result = orchestrator._decompose(
+        {
+            "query": "What was its deadline?",
+            "search_query": "What was its deadline?",
+            "memory_context": (
+                "Recent conversation:\n"
+                "user: What is the Atlas cutover date?\n"
+                "assistant: The project brief says December 12. [1]"
+            ),
+        }
+    )
+
+    assert "CONVERSATION HISTORY" in llm.prompts[0]
+    assert "Atlas cutover date" in llm.prompts[0]
+    assert result["search_query"] == (
+        "What was its deadline?\n"
+        "Search the Atlas project brief for its fixed cutover deadline."
+    )

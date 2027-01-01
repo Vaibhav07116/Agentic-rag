@@ -85,13 +85,35 @@ def test_currency_and_percentages_are_normalised():
 
 def test_dates_times_and_citation_markers_are_not_numbers():
     result = verify(
-        "The deadline is April 15, 2026 at 09:30 [2], not 2026-04-15 [1].",
+        "The deadline is April 15, 2026 at 09:30 [2], not 2026-04-15, nor November 25th, 2026 [1].",
         "The deadline moved.",
         markers=(1, 2),
     )
 
     assert result["unsupported_numbers"] == []
     assert "not found in the retrieved evidence" not in result["answer"]
+
+
+def test_numbers_in_evidence_title_are_accepted():
+    orchestrator = AgenticOrchestrator(
+        llm=FakeLLM(), memory=NullMemory(), tool_registry={}
+    )
+    result = orchestrator._verify(
+        {
+            "answer": "Budget is $4,500 [1].",
+            "sources": sources(1),
+            "evidence": [
+                {
+                    "content": "Approved for Q4.",
+                    "metadata": {"title": "Re: Budget 4500", "author": "finance@example.com"},
+                }
+            ],
+            "report": {},
+        }
+    )
+
+    assert result["unsupported_numbers"] == []
+    assert result["confidence"] > 0.4
 
 
 def test_identifiers_are_not_mistaken_for_numbers():

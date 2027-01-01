@@ -6,8 +6,9 @@ real**: markers the model invents are replaced with `[unverified]`, and when no
 evidence is retrieved the system refuses to answer instead of falling back on
 the model's priors.
 
-A live demo is deployed on free tiers; the workspace is seeded with fictional
-company data, so no OAuth or API key is needed to try it.
+The repository includes a fictional demo workspace and deployment configuration.
+Production URLs and optional provider connections depend on the environment
+being configured; see the [detailed project and interview guide](docs/PROJECT_GUIDE.md).
 
 ![Empty state](docs/ui-empty.png)
 
@@ -170,9 +171,34 @@ Gmail is real and read-only, but it stays off until all of these are set:
 - `SENSITIVE_LLM_API_KEY` for a no-training provider (Groq by default), because
   mailbox content must never go to a provider that trains on inputs.
 
+The Connections panel lets each user choose the timezone used for Gmail date
+questions. Exact one-day count questions page through matching message IDs
+instead of fetching a small sample of email bodies. Counts exclude spam, trash
+and drafts; a “received” count also excludes sent mail.
+
 While the OAuth app is in *Testing*, only test users can connect, and
 `gmail.readonly` is a restricted scope: public use needs Google verification
 and likely a CASA assessment.
+
+### Notion and Jira connectors (optional)
+
+Both connectors use per-user OAuth, request read-only access, and store only
+encrypted provider credentials. Source content is fetched for the current
+question and is not copied into the vector database. Register these exact
+callback URLs with the providers and configure the matching server variables:
+
+- Notion: `NOTION_CLIENT_ID`, `NOTION_CLIENT_SECRET`, and
+  `NOTION_OAUTH_REDIRECT_URI` (`http://localhost:5173/api/integrations/notion/callback` locally).
+- Jira Cloud: `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET`, and
+  `JIRA_OAUTH_REDIRECT_URI` (`http://localhost:5173/api/integrations/jira/callback` locally).
+- Both require `TOKEN_ENCRYPTION_KEY` and `SENSITIVE_LLM_API_KEY`. Connectors
+  stay unavailable when the no-training answer model is not configured.
+
+Notion can search pages shared with its integration. Jira searches issues visible
+to the authorizing Atlassian account across up to five accessible Jira sites.
+The user can disconnect either provider in Connections; this deletes the local
+encrypted credential. Provider consent can also be revoked in the provider's
+account settings.
 
 ### Database and demo data
 
@@ -386,9 +412,8 @@ render.yaml      Render blueprint
 
 ## Honest limitations
 
-- **Notion and Jira are typed stubs.** Their canned items are fabricated text,
-  and a live check showed the model citing them as evidence, so they are
-  **off by default** (`USE_MOCK_CONNECTORS=false`). Gmail is different: it is a
+- **Notion and Jira require provider OAuth configuration.** Their real read-only
+  connectors are **off until configured and connected** (`USE_MOCK_CONNECTORS=false`). Gmail is different: it is a
   real, read-only OAuth connector, disabled until the credentials and the
   no-training provider are configured.
 - **The per-IP limiter is in-process.** It assumes one API instance, which is

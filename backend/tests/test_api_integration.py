@@ -40,7 +40,9 @@ pytestmark = pytest.mark.skipif(
     reason="integration test: set RUN_DB_TESTS=1 (needs Supabase credentials)",
 )
 
-USER_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
+# Each test run owns a fresh profile. A fixed UUID could collide with a real
+# account, and cleanup() deletes the profile row and its dependent data.
+USER_ID = uuid.uuid4()
 QUESTION = "When is the alpha milestone now?"
 
 
@@ -64,7 +66,8 @@ def client(monkeypatch):
     cleanup()
     fake = FakeLLM(answer="The alpha milestone moved to April 15 [1].")
 
-    def fake_orchestrator(user_id, thread_id=None):
+    def fake_orchestrator(user_id, thread_id=None, *, timezone="UTC"):
+        del timezone
         store = PgVectorStore(fake.embed, user_id=user_id, include_demo=True)
         pipeline = RAGPipeline(vector_store=store)
         memory = ThreadMemory(user_id, thread_id) if thread_id else NullMemory()

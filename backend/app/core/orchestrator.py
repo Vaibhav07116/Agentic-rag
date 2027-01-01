@@ -46,6 +46,20 @@ from app.core.llm import LLMClient, LLMError, get_llm
 from app.core.memory import MemoryManager
 from app.core.rag import RAGPipeline
 
+_LATEST_MAIL_QUERY = re.compile(
+    r"\b(?:latest|most\s+recent|newest)\b.{0,50}\b(?:e-?mails?|mails?|messages?)\b"
+    r"|\b(?:e-?mails?|mails?|messages?)\b.{0,50}\b(?:latest|most\s+recent|newest)\b",
+    re.IGNORECASE,
+)
+_LATEST_MAIL_BODY_OR_PLURAL = re.compile(
+    r"\b(?:e-?mails|mails|messages|about|say|says|said|summarize|summary|"
+    r"content|body|details|mention|mentions|read|regarding|attachment|attachments)\b"
+    r"|\b\d+\s+(?:latest|most\s+recent|newest)\b"
+    r"|\b(?:latest|most\s+recent|newest)\s+\d+\b",
+    re.IGNORECASE,
+)
+_JIRA_ISSUE_KEY_RE = re.compile(r"\b[A-Z][A-Z0-9_]{1,15}-\d+\b")
+
 log = logging.getLogger(__name__)
 
 
@@ -197,8 +211,8 @@ _NUMERIC_DATE_RE = re.compile(
     r"\b(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\b"
 )
 _MONTH_DATE_RE = re.compile(
-    rf"\b(?:{_MONTH_NAMES}\s+\d{{1,2}}(?:,\s*\d{{4}})?|"
-    rf"\d{{1,2}}\s+{_MONTH_NAMES}(?:\s+\d{{4}})?)\b",
+    rf"\b(?:{_MONTH_NAMES}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s*\d{{4}})?|"
+    rf"\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH_NAMES}\.?(?:,?\s*\d{{4}})?)\b",
     re.IGNORECASE,
 )
 _TIME_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?\b")
@@ -267,7 +281,15 @@ _INSUFFICIENT_RE = re.compile(rf"^\s*{INSUFFICIENT_EVIDENCE}\b[\s:.\-]*", re.IGN
 
 def is_insufficient(answer: str) -> bool:
     """True when the model declined to answer for lack of support."""
-    return bool(_INSUFFICIENT_RE.match(answer)) or answer.strip() == NO_EVIDENCE_ANSWER.strip()
+    stripped = answer.strip()
+    return bool(_INSUFFICIENT_RE.match(answer)) or stripped.startswith(NO_EVIDENCE_ANSWER.strip())
+
+
+def _no_evidence_answer(state: AgentState) -> str:
+    errors = [str(err).strip() for err in (state.get("errors") or []) if str(err).strip()]
+    if not errors:
+        return NO_EVIDENCE_ANSWER
+    return f"{NO_EVIDENCE_ANSWER}\n\nSource error(s): {'; '.join(errors)}"
 
 
 def strip_insufficient(answer: str) -> str:
@@ -436,6 +458,8 @@ class AgenticOrchestrator:
         if not query:
             return {"subtasks": [], "errors": ["Empty query."]}
 
+        memory_context = (state.get("memory_context") or "").strip()
+
         enabled = "\n".join(
             f"- {name}: {_describe_tool(name, tool)}"
             for name, tool in sorted(self.tool_registry.items())
@@ -446,11 +470,16 @@ class AgenticOrchestrator:
             enabled += "\n- uploaded documents: the user's uploaded files"
 
         prompt = (
-            "Break the user's question into 2-4 independent sub-questions that "
-            "each need a different source of information.\n\n"
-            f"Question: {query}\n\n"
+            "Break the current question into 1-4 concise search sub-questions. "
+            "Use the conversation history only to resolve references such as "
+            "'it', 'that', or 'the earlier one'; do not let unrelated old turns "
+            "change the current request. Rewrite follow-ups as standalone "
+            "searches that retain the resolved subject and the user's intent. "
+            "A simple question may need only one sub-question.\n\n"
+            + (f"CONVERSATION HISTORY:\n{memory_context}\n\n" if memory_context else "")
+            + f"CURRENT QUESTION: {query}\n\n"
             f"Available sources:\n{enabled}\n\n"
-            'Return JSON only, in this exact shape: {"subtasks": ["...", "..."]}'
+            'Return JSON only, in this exact shape: {"subtasks": ["..."]}'
         )
 
         try:
@@ -459,7 +488,19 @@ class AgenticOrchestrator:
             subtasks = [str(item).strip() for item in raw if str(item).strip()][:4]
             if not subtasks:
                 raise LLMError("empty subtask list")
-            return {"subtasks": subtasks, "logs": [f"Decomposed into {len(subtasks)} subtasks."]}
+            # Preserve earlier-turn subject prepended by `_load_context`, then
+            # append the contextualized sub-questions for hybrid retrieval.
+            base_query = (state.get("search_query") or query).strip()
+            parts = [base_query] if base_query else []
+            for item in subtasks:
+                if item not in base_query:
+                    parts.append(item)
+            search_query = "\n".join(parts)
+            return {
+                "subtasks": subtasks,
+                "search_query": search_query,
+                "logs": [f"Decomposed into {len(subtasks)} subtasks."],
+            }
         except (LLMError, ValueError, TypeError, AttributeError) as exc:
             # Deterministic fallback: still a valid plan, just less clever.
             # Only ask sources this orchestrator can actually query.
@@ -477,6 +518,7 @@ class AgenticOrchestrator:
             fallback = fallback[:4] or [f"What information exists about: {query}"]
             return {
                 "subtasks": fallback,
+                "search_query": state.get("search_query") or query,
                 "logs": [f"Decomposition fell back to a template ({exc})."],
             }
 
@@ -513,6 +555,32 @@ class AgenticOrchestrator:
         else:
             chosen, reasons = self._select_tools_by_keywords(subtasks, enabled)
 
+        # Explicit source mentions or Jira ticket keys must not be dropped by a
+        # planner omission and silently routed elsewhere.
+        raw_query = state.get("query") or ""
+        query = raw_query.lower()
+        required: list[tuple[str, bool, str]] = [
+            (
+                "gmail",
+                bool(re.search(r"\b(?:e-?mails?|mails?|messages?|inbox|mailbox)\b", query)),
+                "mailbox question requires live Gmail evidence",
+            ),
+            (
+                "notion",
+                bool(re.search(r"\bnotion\b", query)),
+                "question explicitly references Notion",
+            ),
+            (
+                "jira",
+                bool(re.search(r"\bjira\b", query) or _JIRA_ISSUE_KEY_RE.search(raw_query)),
+                "question references Jira or an issue key",
+            ),
+        ]
+        for source_name, needed, note in required:
+            if needed and source_name in enabled and source_name not in chosen and len(chosen) < 4:
+                chosen.append(source_name)
+                reasons[source_name] = note
+
         skipped = sorted(set(enabled) - set(chosen))
         logs = [
             f"Tool selection: {reason}",
@@ -545,7 +613,7 @@ class AgenticOrchestrator:
             'Return JSON only, in this exact shape: {"sources": ["name"]}'
         )
 
-        data = self.llm.generate_json(prompt, max_tokens=200)
+        data = self.llm.generate_json(prompt, max_tokens=400)
         raw = data.get("sources") if isinstance(data, dict) else data
         if not isinstance(raw, (list, tuple)):
             raise ValueError("planner did not return a list of sources")
@@ -621,7 +689,12 @@ class AgenticOrchestrator:
                 name = futures[future]
                 try:
                     payload = future.result()
-                    results[name] = {"status": "ok", "items": payload.get("items", [])}
+                    has_error = bool(payload.get("error"))
+                    results[name] = {
+                        "status": "error" if has_error else "ok",
+                        "items": payload.get("items", []),
+                        **({"error": str(payload["error"])} if has_error else {}),
+                    }
                 except Exception as exc:
                     log.exception("Tool %s failed", name)
                     results[name] = {"status": "error", "items": [], "error": str(exc)}
@@ -700,8 +773,15 @@ class AgenticOrchestrator:
                 content = item.get("content", "")
                 if not content.strip():
                     continue
+                raw_id = str(item.get("id") or "").strip()
+                if not raw_id:
+                    source_id = f"{source}:unknown"
+                elif raw_id.startswith(f"{source}:"):
+                    source_id = raw_id
+                else:
+                    source_id = f"{source}:{raw_id}"
                 manager.add_evidence(
-                    source_id=item.get("id") or f"{source}:unknown",
+                    source_id=source_id,
                     content=content,
                     similarity_score=0.8,
                     retrieval_method=f"{source}_mcp",
@@ -807,11 +887,14 @@ class AgenticOrchestrator:
             "2. Only cite markers that appear in the evidence below. Never invent a marker.\n"
             "3. Read every evidence block before deciding something is missing; the most "
             "relevant block is first, and later blocks may still contain the answer.\n"
-            f"4. If the evidence does not answer the question at all, start with a line "
+            f"4. Evidence does not need to repeat the question's exact wording. Combine "
+            "relevant evidence and conversation context to answer paraphrases and "
+            "straightforward conclusions that the evidence supports. If only part of "
+            "the question is supported, answer that part and name what is missing. "
+            f"Only when no relevant evidence answers the question, start with a line "
             f"containing only {INSUFFICIENT_EVIDENCE}, then say in one sentence what is "
-            "missing. Do not guess and do not pad with unrelated facts. If a figure is "
-            "described as approximate, projected or estimated, answer with it and say so: "
-            "that is still an answer.\n"
+            "missing. Do not guess or add unrelated facts. If a figure is described as "
+            "approximate, projected or estimated, answer with it and say so.\n"
             "5. If two sources disagree, state both positions with their markers.\n"
             "6. Prefer newer evidence when sources conflict, and say that you did.\n"
             "7. Never use outside knowledge.\n"
@@ -833,12 +916,88 @@ class AgenticOrchestrator:
             {"role": "user", "content": user},
         ]
 
+    @staticmethod
+    def _direct_gmail_answer(state: AgentState) -> str | None:
+        """Answer exact count/latest-mail intents from structured Gmail evidence.
+
+        These results have fields (count, sender, subject, timestamp) that can
+        be bound to one Gmail source deterministically. Letting a general model
+        rewrite them risks swapping facts between similar email snippets.
+        """
+        if "gmail" not in (state.get("selected_tools") or []):
+            return None
+
+        evidence = [
+            item
+            for item in (state.get("evidence") or [])
+            if isinstance(item, dict) and item.get("source") == "gmail"
+        ]
+        source_markers = {
+            source.get("evidence_id"): source.get("marker")
+            for source in (state.get("sources") or [])
+        }
+        count_items = [
+            item
+            for item in evidence
+            if item.get("metadata", {}).get("kind") == "message_count"
+        ]
+        if count_items:
+            item = count_items[0]
+            marker = source_markers.get(item.get("id"))
+            return f"{item.get('content', '').strip()} [{marker}]" if marker else None
+
+        gmail_error = str(
+            ((state.get("tool_results") or {}).get("gmail") or {}).get("error") or ""
+        ).strip()
+        query = state.get("query", "")
+        count_intent = bool(
+            re.search(r"\b(?:how\s+many|number\s+of|count)\b", query, re.IGNORECASE)
+            and re.search(r"\b(?:e-?mails?|mails?|messages?)\b", query, re.IGNORECASE)
+        )
+        if count_intent:
+            detail = gmail_error or "I couldn't get an exact count from the live Gmail results."
+            return f"{INSUFFICIENT_EVIDENCE}\n{detail}"
+        if not _LATEST_MAIL_QUERY.search(query):
+            return None
+        if _LATEST_MAIL_BODY_OR_PLURAL.search(query):
+            return None
+
+        email_items = [
+            item
+            for item in evidence
+            if item.get("metadata", {}).get("kind") == "email"
+        ]
+        if not email_items:
+            # Do not let uploaded or seeded documents impersonate an empty or
+            # failed live mailbox lookup.
+            detail = (
+                gmail_error
+                or "I couldn't find a matching message in the live Gmail results."
+            )
+            return f"{INSUFFICIENT_EVIDENCE}\n{detail}"
+
+        email_items.sort(
+            key=lambda item: str(item.get("metadata", {}).get("occurred_at") or ""),
+            reverse=True,
+        )
+        item = email_items[0]
+        marker = source_markers.get(item.get("id"))
+        if not marker:
+            return None
+        metadata = item.get("metadata", {})
+        sender = str(metadata.get("author") or "unknown sender")
+        subject = str(metadata.get("title") or "(no subject)")
+        return f"Your latest email is from {sender} with the subject \"{subject}\". [{marker}]"
+
     def _generate_answer(self, state: AgentState) -> dict[str, Any]:
         """Write the answer, citing only the numbered evidence blocks."""
+        direct = self._direct_gmail_answer(state)
+        if direct is not None:
+            return {"answer": direct, "logs": ["Answered from structured Gmail evidence."]}
         messages = self._generation_messages(state)
         if messages is None:
             return {
-                "answer": NO_EVIDENCE_ANSWER,
+                "answer": _no_evidence_answer(state),
                 "citations": [],
                 "confidence": 0.0,
                 "logs": ["No evidence available; skipped generation."],
@@ -895,11 +1054,21 @@ class AgenticOrchestrator:
         # commas/currency/percent signs are normalised before comparison.
         unsupported: list[str] = []
         if not insufficient:
-            evidence_text = "\n".join(
-                str(item.get("content", ""))
-                for item in (state.get("evidence") or [])
-                if isinstance(item, dict)
-            )
+            evidence_parts: list[str] = []
+            for item in state.get("evidence") or []:
+                if not isinstance(item, dict):
+                    continue
+                meta = item.get("metadata") or {}
+                evidence_parts.extend(
+                    part
+                    for part in (
+                        str(meta.get("title") or ""),
+                        str(meta.get("author") or ""),
+                        str(item.get("content") or ""),
+                    )
+                    if part
+                )
+            evidence_text = "\n".join(evidence_parts)
             if not evidence_text:
                 evidence_text = state.get("context", "")
             supported_values = {value for _, value in _numbers_in(evidence_text)}
@@ -998,12 +1167,18 @@ class AgenticOrchestrator:
             "documents_retrieved": len(state.get("document_hits", [])),
         }
 
-        messages = self._generation_messages(state)
+        direct = self._direct_gmail_answer(state)
+        messages = None if direct is not None else self._generation_messages(state)
         parts: list[str] = []
 
-        if messages is None:
-            parts.append(NO_EVIDENCE_ANSWER)
-            yield {"type": "token", "text": NO_EVIDENCE_ANSWER}
+        if direct is not None:
+            parts.append(direct)
+            yield {"type": "token", "text": direct}
+            state["logs"] = [*state.get("logs", []), "Answered from structured Gmail evidence."]
+        elif messages is None:
+            refusal = _no_evidence_answer(state)
+            parts.append(refusal)
+            yield {"type": "token", "text": refusal}
             state["logs"] = [*state.get("logs", []), "No evidence available; skipped generation."]
         else:
             try:

@@ -162,7 +162,7 @@ def _check_graph() -> None:
     """
     from app.core.devtools import FakeLLM
     from app.core.memory import MemoryManager
-    from app.core.orchestrator import AgenticOrchestrator
+    from app.core.orchestrator import TOOL_REGISTRY, AgenticOrchestrator
     from app.core.rag import Document, RAGPipeline, VectorStore
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -184,6 +184,7 @@ def _check_graph() -> None:
             llm=fake,
             memory=MemoryManager(long_db_path=os.path.join(tmp, "m.json")),
             rag_pipeline=pipeline,
+            tool_registry={name: entry["run"] for name, entry in TOOL_REGISTRY.items()},
         )
         result = orchestrator.invoke("When is the alpha milestone now?")
 

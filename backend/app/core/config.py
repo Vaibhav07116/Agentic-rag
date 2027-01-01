@@ -297,6 +297,12 @@ class Settings(BaseSettings):
             "rewrite in production)."
         ),
     )
+    notion_client_id: str = ""
+    notion_client_secret: str = ""
+    notion_oauth_redirect_uri: str = "http://localhost:5173/api/integrations/notion/callback"
+    jira_client_id: str = ""
+    jira_client_secret: str = ""
+    jira_oauth_redirect_uri: str = "http://localhost:5173/api/integrations/jira/callback"
     frontend_url: str = Field(
         default="http://localhost:5173",
         description="Where the OAuth callback sends the browser back to.",
@@ -305,8 +311,8 @@ class Settings(BaseSettings):
         default="",
         description=(
             "Fernet key used to encrypt provider refresh tokens at rest. Generate: "
-            "python -c \"from cryptography.fernet import Fernet; "
-            "print(Fernet.generate_key().decode())\""
+            'python -c "from cryptography.fernet import Fernet; '
+            'print(Fernet.generate_key().decode())"'
         ),
     )
     oauth_state_ttl_s: int = Field(
@@ -444,10 +450,18 @@ class Settings(BaseSettings):
     def gmail_oauth_configured(self) -> bool:
         """Whether the server can start a Google OAuth flow at all."""
         return bool(
-            self.google_client_id
-            and self.google_client_secret
-            and self.token_encryption_key
+            self.google_client_id and self.google_client_secret and self.token_encryption_key
         )
+
+    @property
+    def notion_oauth_configured(self) -> bool:
+        return bool(
+            self.notion_client_id and self.notion_client_secret and self.token_encryption_key
+        )
+
+    @property
+    def jira_oauth_configured(self) -> bool:
+        return bool(self.jira_client_id and self.jira_client_secret and self.token_encryption_key)
 
     @property
     def sensitive_llm_configured(self) -> bool:
